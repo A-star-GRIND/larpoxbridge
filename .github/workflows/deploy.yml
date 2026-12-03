@@ -1,0 +1,56 @@
+# Publishes the site to GitHub Pages and inserts the Firebase API key from a GitHub secret,
+# so the key never appears in the repository's files or history.
+# Two jobs (build, then deploy), as in GitHub's own Pages template.
+name: Deploy site
+
+on:
+  push:
+    branches: [main]      # change to master if your default branch is called master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/configure-pages@v5
+
+      - name: Insert the Firebase API key
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+        run: |
+          if [ -z "$FIREBASE_API_KEY" ]; then
+            echo "The FIREBASE_API_KEY secret is missing. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          mkdir site
+          sed "s|__FIREBASE_API_KEY__|${FIREBASE_API_KEY}|g" index.html > site/index.html
+          if grep -q "__FIREBASE_API_KEY__" site/index.html; then
+            echo "The placeholder was not replaced."
+            exit 1
+          fi
+          ls -la site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
