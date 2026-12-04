@@ -136,6 +136,19 @@ Note: `curl`-style User-Agents are deliberately filtered as bots by the Worker, 
 | Discord rejects the embed | Unlikely (fields are trimmed below Discord's 25-field / 6,000-char limits), but check Worker logs for `Discord webhook returned HTTP …`. |
 | Duplicate alerts on refresh | sessionStorage was cleared or the URL path changed (trailing slash counts as a different path). |
 
+## Whitelisted IPs (no Discord alert)
+
+Add addresses you don't want to log to a Cloudflare secret named `IGNORED_IPS`:
+
+```bash
+wrangler secret put IGNORED_IPS
+# e.g. 90.220.149.135,192.168.1.0/24
+```
+
+Entries are comma-separated and can be **exact IPs** or **IPv4 CIDR ranges**. An exact match also works for IPv6 addresses. The check runs before IPLocate/IP2Location/Discord, so whitelisted visits are free and completely silent. The browser still receives a normal `{"ok":true,"skipped":"whitelisted"}` response.
+
+To view or change the list later, run `wrangler secret put IGNORED_IPS` again with the new value.
+
 ## Geolocation cross-checks
 
 The embed shows up to three independent location estimates: IPLocate.io (which also supplies the security/ISP/abuse data), Cloudflare's own `request.cf` data, and IP2Location's keyless API (the source used by whatismyipaddress.com). They frequently disagree — that's expected; IP geolocation maps an IP to an ISP network point, not a device.

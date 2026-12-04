@@ -38,6 +38,39 @@ function json(body, status, headers) {
   });
 }
 
+/* Whitelist: entries are exact IPs or IPv4 CIDR ranges, comma-separated.
+   Matching happens before any external API call, so ignored visits cost
+   nothing and never reach Discord. */
+function ipv4ToInt(value) {
+  const parts = String(value).split(".");
+  if (parts.length !== 4) return null;
+  let n = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const v = Number(part);
+    if (v > 255) return null;
+    n = n * 256 + v;
+  }
+  return n >>> 0;
+}
+function isIgnored(ip, list) {
+  const current = String(ip || "").toLowerCase();
+  for (const entry of String(list || "").split(",")) {
+    const e = entry.trim().toLowerCase();
+    if (!e) continue;
+    if (e === current) return true;
+    const slash = e.indexOf("/");
+    if (slash < 1) continue;
+    const base = ipv4ToInt(e.slice(0, slash));
+    const addr = ipv4ToInt(current);
+    const bits = Number(e.slice(slash + 1));
+    if (base === null || addr === null || !Number.isInteger(bits) || bits < 0 || bits > 32) continue;
+    const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+    if ((addr & mask) === (base & mask)) return true;
+  }
+  return false;
+}
+
 function normalizeOrigin(origin) {
   return String(origin || "").trim().replace(/\/+$/, "").toLowerCase();
 }
@@ -416,6 +449,9 @@ export default {
     const ip = String(request.headers.get("CF-Connecting-IP") || "").trim();
     if (!/^[0-9a-fA-F:.]{2,45}$/.test(ip)) {
       return json({ error: "No valid client IP" }, 400, cors);
+    }
+    if (isIgnored(ip, env.IGNORED_IPS)) {
+      return json({ ok: true, skipped: "whitelisted" }, 200, cors);
     }
 
     const ctx = {
