@@ -1,0 +1,9 @@
+# Cloudflare Worker config for the visitor analytics tracker.
+# No secrets here: IPLOCATE_API_KEY and DISCORD_WEBHOOK_URL are set with
+#   wrangler secret put IPLOCATE_API_KEY
+#   wrangler secret put DISCORD_WEBHOOK_URL
+# so they stay encrypted in Cloudflare and never enter this public repo.
+
+name = "larpoxbridge-visitor-analytics"
+main = "worker.js"
+compatibility_date = "2026-12-04"

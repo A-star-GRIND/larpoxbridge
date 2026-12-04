@@ -1,0 +1,6 @@
+# Local Wrangler state / secrets — never commit
+.wrangler/
+.dev.vars
+.dev.vars.*
+.env
+.env.*

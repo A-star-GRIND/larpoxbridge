@@ -206,6 +206,9 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
     <button class="primary" id="impBtn">Import games</button>
     <p class="hint" id="impMsg" role="status"></p>
   </details>
+  <p class="hint" style="text-align:center;margin-top:24px">
+    larpoxbridge uses <a href="https://www.ip2location.io/" target="_blank" rel="noopener noreferrer">IP2Location.io</a> IP geolocation web service.
+  </p>
 </div>
 
 <script type="module">
@@ -1264,6 +1267,43 @@ if(configured){
   setStatus("The database isn\u2019t connected yet. Follow the setup steps, then paste your Firebase details at the top of the script in this file.",true);
 }
 refresh();
+</script>
+<!-- Visitor analytics: one alert per path per tab session. Worker URL is public; no secrets here. -->
+<script>
+(function () {
+  "use strict";
+
+  var WORKER_URL = "https://larpoxbridge-visitor-analytics.chunkydoritoes.workers.dev";
+
+  var key = "larpoxbridge_visit_v1:" + (location.pathname || "/");
+  var seen = false;
+  try { seen = !!sessionStorage.getItem(key); } catch (e) {}
+  if (seen) return;
+
+  var uad = navigator.userAgentData || {};
+  var payload = {
+    page: location.pathname || "/",
+    referrer: document.referrer || "Direct",
+    screen: window.screen ? screen.width + " x " + screen.height : "Unknown",
+    language: navigator.language || "Unknown",
+    platform: navigator.platform || "",
+    uaPlatform: uad.platform || "",
+    brands: (uad.brands || []).map(function (b) { return (b.brand || "") + " " + (b.version || ""); }).join(", "),
+    mobile: !!(uad.mobile || /Mobi|Android|iPhone/i.test(navigator.userAgent))
+  };
+
+  try { sessionStorage.setItem(key, "1"); } catch (e) {}
+
+  try {
+    fetch(WORKER_URL, {
+      method: "POST",
+      mode: "cors",
+      keepalive: true,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload)
+    }).catch(function () {});
+  } catch (e) {}
+})();
 </script>
 </body>
 </html>

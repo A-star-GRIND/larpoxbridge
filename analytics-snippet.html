@@ -1,0 +1,53 @@
+<!--
+  Visitor analytics snippet for GitHub Pages.
+  1. Replace __WORKER_URL__ below with your deployed Worker URL.
+  2. Paste this whole block immediately before </body> in index.html
+     (and in any other HTML pages you want to track).
+  3. Commit and push to main.
+
+  Notes:
+  - Fires once per pathname per tab session (sessionStorage). Refreshing the
+    same page in the same tab won't send a second alert; opening a new tab or
+    visiting a different path will.
+  - Fire-and-forget: it never blocks rendering and fails silently if the
+    request is blocked by an ad-blocker, offline, or the Worker is down.
+  - The Worker reads the visitor's IP from Cloudflare; this script does NOT
+    collect or transmit an IP address itself.
+-->
+<script>
+(function () {
+  "use strict";
+
+  var WORKER_URL = "https://larpoxbridge-visitor-analytics.chunkydoritoes.workers.dev";
+  if (!WORKER_URL || WORKER_URL.indexOf("__") === 0) return; // not configured yet
+
+  var key = "larpoxbridge_visit_v1:" + (location.pathname || "/");
+  var seen = false;
+  try { seen = !!sessionStorage.getItem(key); } catch (e) {}
+  if (seen) return;
+
+  var uad = navigator.userAgentData || {};
+  var payload = {
+    page: location.pathname || "/",
+    referrer: document.referrer || "Direct",
+    screen: window.screen ? screen.width + " x " + screen.height : "Unknown",
+    language: navigator.language || "Unknown",
+    platform: navigator.platform || "",
+    uaPlatform: uad.platform || "",
+    brands: (uad.brands || []).map(function (b) { return (b.brand || "") + " " + (b.version || ""); }).join(", "),
+    mobile: !!(uad.mobile || /Mobi|Android|iPhone/i.test(navigator.userAgent))
+  };
+
+  try { sessionStorage.setItem(key, "1"); } catch (e) {}
+
+  try {
+    fetch(WORKER_URL, {
+      method: "POST",
+      mode: "cors",
+      keepalive: true,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload)
+    }).catch(function () {});
+  } catch (e) {}
+})();
+</script>
