@@ -36,7 +36,7 @@ h1{font-size:clamp(28px,6vw,44px);font-weight:700;line-height:1.1}
 header p{margin:8px 0 0;color:var(--muted);max-width:60ch}
 .grid{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
 @media(min-width:860px){.grid{grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:start}}
-section,details{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px}
+section,details{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px}
 h2{font-size:22px;font-weight:700;margin-bottom:12px}
 label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
 select,input[type=text],input[type=number],textarea{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
@@ -48,7 +48,7 @@ select:focus-visible,input:focus-visible,textarea:focus-visible,button:focus-vis
 .seg input:checked + label.p{background:var(--peas-soft);border-color:var(--peas);color:var(--peas);font-weight:600}
 .seg input:focus-visible + label{outline:2px solid var(--accent);outline-offset:2px}
 button{font:inherit;padding:10px 14px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;touch-action:manipulation}
-button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600;width:100%;margin-top:14px}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600;width:100%;margin-top:10px}
 button:disabled{opacity:.5;cursor:not-allowed}
 button.link{border:0;background:none;padding:2px 6px;color:var(--muted);text-decoration:underline}
 .preview{margin-top:14px;padding:12px;border-radius:8px;background:var(--bg);font-size:14px;min-height:64px}
@@ -57,7 +57,7 @@ button.link{border:0;background:none;padding:2px 6px;color:var(--muted);text-dec
 .row{display:flex;gap:8px}
 .row>*{flex:1;min-width:0}
 .row button{flex:0 0 auto}
-.actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
 .actions button,.actions button.primary{flex:1 1 96px;min-width:0;width:auto;margin:0;padding:11px 8px;white-space:normal;line-height:1.2}
 .tablewrap{overflow-x:auto;margin-top:12px}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
@@ -73,7 +73,7 @@ td.rating{font-family:"Zilla Slab",Georgia,serif;font-size:20px;font-weight:700}
 .tag.l{background:var(--land-soft);color:var(--land)} .tag.p{background:var(--peas-soft);color:var(--peas)}
 .full{margin-top:16px}
 details summary{cursor:pointer;font-family:"Zilla Slab",Georgia,serif;font-size:20px;font-weight:700}
-.hint{color:var(--muted);font-size:13px;margin:8px 0 0}
+.hint{color:var(--muted);font-size:13px;margin:5px 0 0}
 textarea{min-height:90px;font:12px/1.4 ui-monospace,Menlo,monospace}
 .admin{display:none}
 body.unlocked .admin{display:block}
@@ -85,20 +85,23 @@ body.unlocked #lockForm{display:none}
 .seat.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
 
 /* Round table: seats placed around an ellipse via left/top percentages set inline per seat. */
-.felt{position:relative;width:100%;aspect-ratio:5/4;max-width:560px;margin:10px auto 18px;background:radial-gradient(ellipse at center,#1f5c4d,#163f35 70%);border-radius:50%/42%;box-shadow:inset 0 0 0 6px rgba(0,0,0,.18),0 2px 8px rgba(0,0,0,.25)}
+.felt{position:relative;width:100%;aspect-ratio:5/4;max-width:560px;margin:6px auto 8px;background:radial-gradient(ellipse at center,#1f5c4d,#163f35 70%);border-radius:50%/42%;box-shadow:inset 0 0 0 6px rgba(0,0,0,.18),0 2px 8px rgba(0,0,0,.25)}
 .fseat{position:absolute;transform:translate(-50%,-50%);background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:clamp(10px,2.6vw,13px);line-height:1.25;text-align:center;white-space:nowrap;max-width:34vw;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .fseat b{display:block;overflow:hidden;text-overflow:ellipsis}
 .fseat.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent),0 2px 6px rgba(0,0,0,.3)}
 .fseat.me{border-width:2px}
-.fcenter{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:54%;text-align:center;color:#eef3f0}
-.fcenter .hand{justify-content:center;margin:0 0 2px}
+.fcenter{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:78%;max-width:300px;text-align:center;color:#eef3f0}
+.fcenter .hand{justify-content:center;margin:0 0 2px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding-top:0;-webkit-overflow-scrolling:touch}
+.fcenter .hand .card{width:clamp(20px,6.5vw,32px);height:clamp(28px,9vw,45px);flex:0 0 auto}
+.fcenter .hand .card .pip{font-size:clamp(8px,3vw,14px)}
+.fcenter .hand .card .cnr{font-size:clamp(6px,2vw,9px)}
 .fcenter .hint{color:#cfe3da;font-size:clamp(10px,2.4vw,13px);line-height:1.3}
 .spectate{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
-.combos{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+.combos{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 6px}
 .combo{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg);min-width:120px}
 .combo .hand{margin:0;padding-top:4px;gap:3px}
 
-.hand{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px;padding-top:10px}
+.hand{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px;padding-top:8px}
 .hand.fan{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;gap:0;padding:16px 4px 10px;-webkit-overflow-scrolling:touch}
 .hand.fan .card{margin-left:-20px;flex:0 0 auto}
 .hand.fan .card:first-child{margin-left:0}
@@ -148,7 +151,7 @@ button.card.sel{transform:translateY(-18px);box-shadow:0 0 0 2px var(--accent),0
   button.card.sel{transform:translateY(-12px)}
   .felt{aspect-ratio:1/1;max-width:100%;border-radius:50%/48%}
   .fseat{padding:4px 6px;max-width:30vw}
-  .fcenter{width:62%}
+  .fcenter{width:86%;max-width:220px}
   .combo{min-width:90px;padding:5px 6px}
   .actions button,.actions button.primary{flex-basis:80px;font-size:14px}
 }
@@ -208,8 +211,8 @@ button.card.sel{transform:translateY(-18px);box-shadow:0 0 0 2px var(--accent),0
       <div id="opublic"></div>
     </div>
     <div id="otable" hidden></div>
-    <div id="ochatbox" hidden>
-      <p class="hint">Table chat</p>
+    <div id="ochatbox" hidden style="margin-top:-2px">
+      <p class="hint" style="margin-top:4px">Table chat</p>
       <div class="chatlog" id="olog" aria-live="polite"></div>
       <form class="row" id="ochatForm"><input type="text" id="otext" maxlength="200" placeholder="Say something" aria-label="Chat message"><button type="submit">Send</button></form>
     </div>
@@ -264,7 +267,7 @@ const firebaseConfig = {
 };
 /* ================================================================ */
 
-const ADMIN_EMAIL="BrianDongg22@gmail.com";
+const ADMIN_EMAIL="BrianDong22@gmail.com";
 const LOCK_GAMES=true;            // physical games need the passcode (Unlock) to be recorded
 const APPCHECK_SITE_KEY="";       // optional: paste a reCAPTCHA v3 site key to turn on Firebase App Check
 const DEL_MS=5*60*1000;          // a finished or empty table is deleted this long after
@@ -1183,6 +1186,12 @@ function renderOnline(){
     h+='<p class="hint">\u21bb '+turnOrderText(N,s)+"</p>";
   }
   h+="</div></div>";
+
+  var now=Date.now(),dup={},wl=watchers.filter(function(x){
+    if(room.seats.indexOf(x.uid)>=0||now-x.at>PRESENCE_MS||dup[x.uid])return false;
+    dup[x.uid]=1;return true;
+  });
+  if(wl.length)h+='<p class="hint">Watching ('+wl.length+'): '+wl.map(function(x){return esc(x.name);}).join(", ")+"</p>";
 
   var full=room.seats.indexOf("")<0,mine=s===room.turn,nm=function(k){return esc(room.names[k]);};
   if(ph==="lobby"||ph==="done"){
