@@ -92,33 +92,18 @@ body.unlocked #lockForm{display:none}
 .fseat.me{border-width:2px}
 .fcenter{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:78%;max-width:300px;text-align:center;color:#eef3f0}
 .fcenter .hand{justify-content:center;margin:0 0 2px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding-top:0;-webkit-overflow-scrolling:touch}
-.fcenter .hand .card{width:clamp(20px,6.5vw,32px);height:clamp(28px,9vw,45px);flex:0 0 auto}
-.fcenter .hand .card .pip{font-size:clamp(8px,3vw,14px)}
-.fcenter .hand .card .cnr{font-size:clamp(6px,2vw,9px)}
+.fcenter .hand .card{min-width:26px;padding:5px 3px;font-size:12px}
 .fcenter .hint{color:#cfe3da;font-size:clamp(10px,2.4vw,13px);line-height:1.3}
 .spectate{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
 .combos{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 6px}
 .combo{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg);min-width:120px}
 .combo .hand{margin:0;padding-top:4px;gap:3px}
 
-.hand{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px;padding-top:8px}
-.hand.fan{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;gap:0;padding:16px 4px 10px;-webkit-overflow-scrolling:touch}
-.hand.fan .card{margin-left:-20px;flex:0 0 auto}
-.hand.fan .card:first-child{margin-left:0}
-.card{position:relative;width:46px;height:64px;border-radius:7px;background:#fdfdfd;color:#1b1b1b;border:1px solid rgba(0,0,0,.18);box-shadow:0 1px 2px rgba(0,0,0,.2),0 2px 5px rgba(0,0,0,.12);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-family:Arial,sans-serif;padding:0;flex:0 0 auto;transition:transform .12s ease,box-shadow .12s ease;vertical-align:top}
-.card.red{color:#c21f1f}
-.card .cnr{position:absolute;top:3px;left:4px;font-size:11px;line-height:1.05;text-align:left;letter-spacing:-.5px}
-.card .cnr.br{top:auto;left:auto;bottom:3px;right:4px;transform:rotate(180deg)}
-.card .pip{font-size:19px;line-height:1}
-.card.joker{background:linear-gradient(160deg,#fdfdfd,#eef0f3)}
-.card.joker .pip{font-size:10px;font-weight:800;letter-spacing:2px;writing-mode:vertical-rl;transform:rotate(180deg)}
-.card.joker.big .pip{color:#c21f1f}
-.card.joker.small .pip{color:#1b1b1b}
-button.card{cursor:pointer}
-button.card:hover{transform:translateY(-7px);box-shadow:0 4px 10px rgba(0,0,0,.3);z-index:2}
-button.card.sel{transform:translateY(-18px);box-shadow:0 0 0 2px var(--accent),0 6px 14px rgba(0,0,0,.3);z-index:3}
-.hand.fan button.card:hover{z-index:4}
-.hand.fan button.card.sel{z-index:5}
+.hand{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 8px;padding-top:8px}
+.hand.fan{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch}
+.card{min-width:42px;padding:8px 6px;font-size:14px;font-weight:600;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);display:inline-block;text-align:center;line-height:1.2}
+.card.red{color:var(--land)}
+button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
 .chatlog{height:150px;overflow-y:auto;border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin:4px 0 8px;font-size:14px;background:var(--bg)}
 .chatlog p{margin:2px 0;overflow-wrap:anywhere}
 .mvs{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0;max-height:220px;overflow-y:auto}
@@ -141,14 +126,8 @@ button.card.sel{transform:translateY(-18px);box-shadow:0 0 0 2px var(--accent),0
   section,details{padding:14px}
   .seats{gap:6px}
   .seat{padding:6px;font-size:12px}
-  .hand{gap:4px}
-  .card{width:34px;height:48px}
-  .card .pip{font-size:14px}
-  .card .cnr{font-size:8px;top:2px;left:3px}
-  .card .cnr.br{bottom:2px;right:3px}
-  .card.joker .pip{font-size:7px;letter-spacing:1px}
-  .hand.fan .card{margin-left:-15px}
-  button.card.sel{transform:translateY(-12px)}
+  .hand{gap:3px}
+  .card{min-width:30px;padding:7px 3px;font-size:13px}
   .felt{aspect-ratio:1/1;max-width:100%;border-radius:50%/48%}
   .fseat{padding:4px 6px;max-width:30vw}
   .fcenter{width:86%;max-width:220px}
@@ -267,7 +246,7 @@ const firebaseConfig = {
 };
 /* ================================================================ */
 
-const ADMIN_EMAIL="BrianDong22@gmail.com";
+const ADMIN_EMAIL="BrianDongg22@gmail.com";
 const LOCK_GAMES=true;            // physical games need the passcode (Unlock) to be recorded
 const APPCHECK_SITE_KEY="";       // optional: paste a reCAPTCHA v3 site key to turn on Firebase App Check
 const DEL_MS=5*60*1000;          // a finished or empty table is deleted this long after
@@ -1130,11 +1109,8 @@ async function sweep(){
 }
 
 function cardH(c,btn){
-  var b=cb(c),isJoker=b>=52,red=!isJoker&&((b&3)==1||(b&3)==2),tag=btn?"button":"span";
-  var cls="card"+(red?" red":"")+(sel[c]?" sel":"")+(isJoker?(b===52?" joker small":" joker big"):"");
-  var inner=isJoker?'<span class="pip">JOKER</span>'
-    :(function(){var rank=CL[b>>2],suit=SU[b&3];return'<span class="cnr">'+rank+"<br>"+suit+'</span><span class="pip">'+suit+'</span><span class="cnr br">'+rank+"<br>"+suit+"</span>";})();
-  return"<"+tag+(btn?' data-id="'+c+'"':"")+' class="'+cls+'">'+inner+"</"+tag+">";
+  var b=cb(c),red=b<52?((b&3)==1||(b&3)==2):b==53,tag=btn?"button":"span";
+  return"<"+tag+(btn?' data-id="'+c+'"':"")+' class="card'+(red?" red":"")+(sel[c]?" sel":"")+'">'+clab(c)+"</"+tag+">";
 }
 function sortedH(cards,btn){
   return cards.slice().sort(function(a,b){return cv(b)-cv(a)||b-a;}).map(function(c){return cardH(c,btn);}).join("");
