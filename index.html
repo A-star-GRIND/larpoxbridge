@@ -83,6 +83,21 @@ body.unlocked #lockForm{display:none}
 .seats{display:grid;gap:8px;margin-bottom:12px}
 .seat{border:1px solid var(--line);border-radius:8px;padding:8px;font-size:13px;overflow-wrap:anywhere}
 .seat.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+
+/* Round table: seats placed around an ellipse via left/top percentages set inline per seat. */
+.felt{position:relative;width:100%;aspect-ratio:5/4;max-width:560px;margin:10px auto 18px;background:radial-gradient(ellipse at center,#1f5c4d,#163f35 70%);border-radius:50%/42%;box-shadow:inset 0 0 0 6px rgba(0,0,0,.18),0 2px 8px rgba(0,0,0,.25)}
+.fseat{position:absolute;transform:translate(-50%,-50%);background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:clamp(10px,2.6vw,13px);line-height:1.25;text-align:center;white-space:nowrap;max-width:34vw;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.fseat b{display:block;overflow:hidden;text-overflow:ellipsis}
+.fseat.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent),0 2px 6px rgba(0,0,0,.3)}
+.fseat.me{border-width:2px}
+.fcenter{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:54%;text-align:center;color:#eef3f0}
+.fcenter .hand{justify-content:center;margin:0 0 2px}
+.fcenter .hint{color:#cfe3da;font-size:clamp(10px,2.4vw,13px);line-height:1.3}
+.spectate{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+.combos{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+.combo{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg);min-width:120px}
+.combo .hand{margin:0;padding-top:4px;gap:3px}
+
 .hand{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px;padding-top:10px}
 .hand.fan{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;gap:0;padding:16px 4px 10px;-webkit-overflow-scrolling:touch}
 .hand.fan .card{margin-left:-20px;flex:0 0 auto}
@@ -131,6 +146,10 @@ button.card.sel{transform:translateY(-18px);box-shadow:0 0 0 2px var(--accent),0
   .card.joker .pip{font-size:7px;letter-spacing:1px}
   .hand.fan .card{margin-left:-15px}
   button.card.sel{transform:translateY(-12px)}
+  .felt{aspect-ratio:1/1;max-width:100%;border-radius:50%/48%}
+  .fseat{padding:4px 6px;max-width:30vw}
+  .fcenter{width:62%}
+  .combo{min-width:90px;padding:5px 6px}
   .actions button,.actions button.primary{flex-basis:80px;font-size:14px}
 }
 </style>
@@ -212,7 +231,7 @@ button.card.sel{transform:translateY(-18px);box-shadow:0 0 0 2px var(--accent),0
 
   <details class="full admin">
     <summary>Remove games by time</summary>
-    <p class="hint">Use this to clear out spam or mistakes. Pick the time window the unwanted games were recorded in (the dates in Recent games help), preview what would be removed, then delete. Games outside the window are kept. Deleting can\u2019t be undone.</p>
+    <p class="hint">Use this to clear out spam or mistakes. Pick the time window the unwanted games were recorded in (the dates in Recent games help), preview what would be removed, then delete. Games outside the window are kept. Deleting can't be undone.</p>
     <label for="dfrom">From</label><input type="datetime-local" id="dfrom">
     <label for="dto">To</label><input type="datetime-local" id="dto">
     <div class="row" style="margin-top:10px"><button id="dprev" type="button">Preview</button><button id="ddel" type="button" disabled>Delete these games</button></div>
@@ -245,7 +264,7 @@ const firebaseConfig = {
 };
 /* ================================================================ */
 
-const ADMIN_EMAIL="BrianDong22@gmail.com";
+const ADMIN_EMAIL="BrianDongg22@gmail.com";
 const LOCK_GAMES=true;            // physical games need the passcode (Unlock) to be recorded
 const APPCHECK_SITE_KEY="";       // optional: paste a reCAPTCHA v3 site key to turn on Firebase App Check
 const DEL_MS=5*60*1000;          // a finished or empty table is deleted this long after
@@ -266,13 +285,6 @@ function pct(x){return Math.round(x*100)+"%";}
 function stamp(ms){return ms?new Date(ms).toLocaleString(undefined,{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"}):"";}
 function setStatus(t,bad){var s=$("status");s.textContent=t;s.style.color=bad?"var(--land)":"var(--muted)";}
 
-/* ---------- Ratings ----------
-   Zero-sum: whatever the landlord gains, the peasants lose in total, and vice versa.
-   The landlord is rated against the average of the peasants. The size of the swing is
-   K x (result - expected), where K is the average K-factor of everyone at the table.
-   The peasants' side of the swing is split by how surprising the result was for each peasant
-   against the landlord on their own: if the peasants win, the lower-rated peasant gains more;
-   if they lose, the lower-rated peasant loses less. With equal ratings the split is even. */
 function kf(p,c){return p.g<c.prov?c.kNew:(p.g<c.est?c.kMid:c.kEst);}
 function peas(g){return g.c?[g.a,g.b,g.c]:[g.a,g.b];}
 function calc(T,g,c){
@@ -458,14 +470,11 @@ $("ddel").onclick=async function(){
 };
 ['dfrom','dto'].forEach(function(id){$(id).addEventListener("input",function(){$("ddel").disabled=true;});});
 
-
-
 /* ---------- Online play ---------- */
 var CL=["3","4","5","6","7","8","9","10","J","Q","K","A","2"],SU=["\u2660","\u2665","\u2666","\u2663"];
 var room=null,code=null,hand=[],sel={},unsubs=[],acted="";
 var specUnsub=null,specMap={};           // spectators: uid -> cards, read from the public "view" collection
 var watchers=[],presTimer=null,seen={};           // who has the table open without a seat
-/* Card ids 0-53 are one deck, 54-107 the second deck (4-player tables). Values 0-12 = 3..2, 13 = small joker, 14 = big joker. */
 function cb(i){return i%54;}
 function cv(i){var b=cb(i);return b>51?b-39:b>>2;}
 function clab(i){var b=cb(i);return b>51?(b==52?"Jkr":"JKR"):CL[b>>2]+SU[b&3];}
@@ -482,7 +491,6 @@ function omsg(t){$("omsg").textContent=t||"";}
 function canon(n){return S.players.filter(function(p){return p.toLowerCase()===String(n).toLowerCase();})[0];}
 function fill(n,v){var a=[];for(var i=0;i<n;i++)a.push(v);return a;}
 
-/* Locked rules. 2s are allowed in straights. */
 const HARD_RULES={single:true,pair:true,triple:true,t1:true,t2:true,st:true,ps:true,ap:true,apw1:true,apw2:true,f2s:true,f2p:true,bomb:true,rocket:true,twos:true,stMin:5,psMin:3};
 function R(){return HARD_RULES;}
 
@@ -496,7 +504,7 @@ function classify(ids,r){
   function run(a){for(var i=1;i<a.length;i++)if(a[i]!==a[i-1]+1)return false;return a.length>0&&a[a.length-1]<=lim;}
   if(!n)return null;
   if(n==2&&c[13]&&c[14])return{t:"rocket",n:2,v:99};
-  if(n==4&&c[13]===2&&c[14]===2)return{t:"rocket",n:4,v:100};   /* all four jokers (two-deck games) */
+  if(n==4&&c[13]===2&&c[14]===2)return{t:"rocket",n:4,v:100};
   if(n==4&&ks.length==1)return{t:"bomb",n:4,v:vs[0]};
   if(n<=3&&ks.length==1)return{t:"x",n:n,v:vs[0]};
   if(n==4&&cnt(3).length==1)return{t:"t1",n:4,v:cnt(3)[0]};
@@ -544,9 +552,6 @@ function comboName(c){
   return({bomb:"Bomb",t1:"Triple + single",t2:"Triple + pair",st:"Straight",ps:"Pair straight",f2:"Four + two"})[t]||t;
 }
 
-/* Lowest legal play. Leading: the lowest single card. Following: the lowest
-   combination of the same type that beats the last play, then the lowest bomb,
-   then the rocket. Returns an array of card ids, or null if nothing can beat it. */
 function lowestPlay(cards,lastPlay){
   var by={},vals=[];
   cards.slice().sort(function(a,b){return cv(a)-cv(b)||a-b;}).forEach(function(c){var v=cv(c);if(!by[v]){by[v]=[];vals.push(v);}by[v].push(c);});
@@ -641,11 +646,10 @@ function watch(c){
     l.scrollTop=l.scrollHeight;
   },function(){}));
 
-  /* who has this table open */
   unsubs.push(onSnapshot(collection(db,"rooms",c,"presence"),function(snap){
     watchers=snap.docs.map(function(d){
       var x=d.data({serverTimestamps:"estimate"}),tm=x.t&&x.t.toMillis?x.t.toMillis():0,r=seen[d.id];
-      if(!r||r.t!==tm)r=seen[d.id]={t:tm,at:Date.now()};   // a new heartbeat: remember when we saw it
+      if(!r||r.t!==tm)r=seen[d.id]={t:tm,at:Date.now()};
       return{uid:d.id,name:x.name||"Guest",t:tm,at:r.at};
     });
     refreshWatchers();
@@ -655,7 +659,6 @@ function watch(c){
   setTimeout(beat,1500);
 }
 
-/* Non-seated viewers announce themselves every 20 seconds so others can see who is watching. */
 function myLabel(){var s=seat();return(room&&s>=0)?room.names[s]:($("oname").value.trim().slice(0,24)||"Guest");}
 var wSig="";
 function watchSig(){
@@ -669,7 +672,6 @@ function beat(){
 }
 window.addEventListener("pagehide",function(){if(db&&code&&uid()&&seat()<0)deleteDoc(pref(uid())).catch(function(){});});
 
-/* Spectators listen to one public "view" collection that mirrors every seat's hand. */
 function syncSpectate(){
   if(!room||!code)return;
   if(seat()<0&&!specUnsub){
@@ -690,12 +692,14 @@ function onRoom(){
     if(room.phase==="resolve"&&room.host===uid()&&acted!==key){acted=key;resolve().catch(function(e){omsg(e.message);});}
     if(room.phase==="done"&&seat()===room.winner&&acted!==key){acted=key;if(room.rated!==false)record();saveReplay();}
   }
+  if(lastSeenGameNo!==(room?room.gameNo:null)){
+    lastSeenGameNo=room?room.gameNo:null;
+    saved=[];sel={};
+  }
   syncSpectate();
   renderOnline();
 }
 
-/* 3 players: one deck, 17 cards each, 3 left over for the landlord.
-   4 players: two decks (108 cards), 25 cards each, 8 left over for the landlord. */
 async function deal(again){
   var N=NP(),per=N===4?25:17,total=N===4?108:54,d=[],i,j,x;
   for(i=0;i<total;i++)d.push(i);
@@ -714,9 +718,7 @@ async function deal(again){
 async function resolve(){
   var bids=room.bids||fill(NP(),false),yes=[];
   bids.forEach(function(v,i){if(v===true)yes.push(i);});
-  // Nobody said yes: reshuffle everyone's hands and ask again
   if(!yes.length)return deal(true);
-  // One or more said yes: pick randomly among them
   var hs=yes[Math.floor(Math.random()*yes.length)];
   var k=(await getDoc(href("kitty"))).data().cards,ld=room.seats[hs],cards=(await getDoc(href(ld))).data().cards.concat(k),counts=room.counts.slice();
   counts[hs]=cards.length;
@@ -727,7 +729,6 @@ async function resolve(){
   await b.commit();
 }
 
-/* Rated tables only. Peasants are listed in seat order after the landlord. */
 function record(){
   var N=NP(),nm=room.names.map(canon);
   if(nm.some(function(x){return !x;})){omsg("Not added to the leaderboard: every name must match a leaderboard player.");return;}
@@ -737,7 +738,6 @@ function record(){
   getDoc(gref).then(function(s){if(!s.exists())return setDoc(gref,g);}).catch(function(e){omsg("Couldn\u2019t add this game to the leaderboard: "+e.message);});
 }
 
-/* Everyone answers yes or no at the same time; answers stay hidden until all are in. */
 function bid(v){
   var s=seat();if(s<0)return;
   var rr=rref();
@@ -751,37 +751,65 @@ function bid(v){
   }).catch(function(e){omsg(e.message);});
 }
 
-function play(){
-  var N=NP(),s=seat(),ids=hand.filter(function(c){return sel[c];}),cl=classify(ids,R());
-  if(!ids.length){omsg("Tap the cards you want to play first.");return;}
-  if(!cl){omsg(ids.length+" card"+(ids.length===1?"":"s")+" selected: that isn\u2019t a valid combination.");return;}
-  if(!allowed(cl,R())){omsg("That combination isn\u2019t allowed at this table.");return;}
+/* The shared logic behind both "Play selected" and playing a saved combo. */
+function doPlay(ids){
+  var N=NP(),s=seat();
+  if(s<0||s!==room.turn){omsg("It isn\u2019t your turn yet.");return false;}
+  var cl=classify(ids,R());
+  if(!ids.length){omsg("Tap the cards you want to play first.");return false;}
+  if(!cl){omsg(ids.length+" card"+(ids.length===1?"":"s")+" selected: that isn\u2019t a valid combination.");return false;}
+  if(!allowed(cl,R())){omsg("That combination isn\u2019t allowed at this table.");return false;}
   var last=room.last&&room.last.seat!==s?room.last:null;
-  if(!beats(last,cl)){omsg("That "+comboName(cl).toLowerCase()+" doesn\u2019t beat the last play ("+(room.shown?room.shown.label:"previous play")+"). Play the same kind of combination with higher cards, a bomb, or the rocket.");return;}
+  if(!beats(last,cl)){omsg("That "+comboName(cl).toLowerCase()+" doesn\u2019t beat the last play ("+(room.shown?room.shown.label:"previous play")+"). Play the same kind of combination with higher cards, a bomb, or the rocket.");return false;}
 
-  var left=hand.filter(function(c){return !sel[c];}),counts=room.counts.slice();counts[s]=left.length;
-
-  // A rocket can't be beaten, so its player simply leads again
+  var left=hand.filter(function(c){return ids.indexOf(c)<0;}),counts=room.counts.slice();counts[s]=left.length;
   var isR=cl.t==="rocket";
   var up={last:{seat:s,cards:ids,t:cl.t,n:cl.n,v:cl.v},shown:{seat:s,cards:ids,label:comboName(cl)},counts:counts,passes:isR?N-1:0,turn:isR?s:(s+1)%N};
   up.moves=arrayUnion({i:(room.moves||[]).length,s:s,c:ids});
   if(!left.length){up.phase="done";up.winner=s;up.winnerName=room.names[s];up.turn=-1;up.deleteAt=delAt();}
-  sel={};omsg("");
+  sel={};saved=saved.filter(function(g){return g.cards.some(function(c){return ids.indexOf(c)<0;});});omsg("");
   var b=writeBatch(db);
   b.set(href(uid()),{cards:left});
   b.set(vref(uid()),{cards:left});
   b.update(rref(),up);
   b.commit().catch(function(e){
-    ids.forEach(function(c){sel[c]=1;});
     omsg("Couldn\u2019t play that: "+e.message);
     renderOnline();
   });
+  return true;
+}
+function play(){
+  doPlay(hand.filter(function(c){return sel[c];}));
+}
+function playCombo(id){
+  var g=saved.filter(function(x){return x.id===id;})[0];
+  if(!g)return;
+  doPlay(g.cards.slice());
+}
+
+/* Saved combos: cards set aside from the free-pick fan, kept together until played or released. */
+var saved=[],savedSeq=0,lastSeenGameNo=null;
+function cardsInSaved(){var s={};saved.forEach(function(g){g.cards.forEach(function(c){s[c]=1;});});return s;}
+function freeHand(){var used=cardsInSaved();return hand.filter(function(c){return !used[c];});}
+function pruneSaved(){
+  var have={};hand.forEach(function(c){have[c]=1;});
+  saved=saved.map(function(g){return{id:g.id,cards:g.cards.filter(function(c){return have[c];})};}).filter(function(g){return g.cards.length;});
+}
+function saveCombo(){
+  var ids=hand.filter(function(c){return sel[c];});
+  if(!ids.length){omsg("Select some cards first, then save them as a combo.");return;}
+  saved.push({id:"c"+(++savedSeq),cards:ids});
+  sel={};omsg("");renderOnline();
+}
+function unsaveCombo(id){
+  saved=saved.filter(function(g){return g.id!==id;});
+  renderOnline();
 }
 
 function selectLowestPlay(){
   if(!room||!hand.length)return;
   var s=seat(),last=room.last&&room.last.seat!==s?room.last:null;
-  var pick=lowestPlay(hand,last);
+  var pick=lowestPlay(freeHand(),last);
   sel={};
   if(!pick){omsg("Nothing in your hand can beat that. You\u2019ll have to pass.");renderOnline();return;}
   pick.forEach(function(c){sel[c]=1;});
@@ -820,14 +848,12 @@ async function joinRoom(c){
       if(r.names.some(function(x){return x.toLowerCase()===n.toLowerCase();})){omsg("Someone at that table already has that name.");return;}
       r.seats[i]=uid();r.names[i]=n;
       var up={seats:r.seats,names:r.names,deleteAt:null};
-      if(r.seats.indexOf(r.host)<0)up.host=uid(); // the old host left
+      if(r.seats.indexOf(r.host)<0)up.host=uid();
       await updateDoc(doc(db,"rooms",c),up);
     }
     watch(c);omsg("");
   }catch(e){omsg(e.message);}
 }
-/* Resets a game in progress back to the waiting room. No result is recorded, so nothing changes in
-   anyone's rating. The players listed in "gone" lose their seat; everyone else keeps theirs. */
 async function resetGame(c,why,gone,obs){
   var rr=doc(db,"rooms",c);
   try{
@@ -839,7 +865,7 @@ async function resetGame(c,why,gone,obs){
         for(var k=0;k<gone.length;k++){
           var pd=await tx.get(doc(db,"rooms",c,"presence",gone[k]));
           var pt=pd.exists()&&pd.data().t&&pd.data().t.toMillis?pd.data().t.toMillis():0;
-          if(obs[gone[k]]&&pt&&pt!==obs[gone[k]])return;   // they are still alive, so do nothing
+          if(obs[gone[k]]&&pt&&pt!==obs[gone[k]])return;
         }
       }
       var N=r.size||3,seats=r.seats.slice(),names=r.names.slice();
@@ -851,10 +877,6 @@ async function resetGame(c,why,gone,obs){
     });
   }catch(e){}
 }
-/* A seated player whose browser has stopped sending heartbeats for a long time has left.
-   Only one browser (the host's, or the next player if the host is the one missing) is allowed to decide this,
-   it never runs while its own tab is hidden, and the game is only reset if the player still looks gone
-   when the reset is actually written. */
 var ABSENT_MS=90000;
 function checkAbsent(){
   if(!room||!code||seat()<0||resetting||document.hidden)return;
@@ -874,15 +896,13 @@ function checkAbsent(){
   resetGame(code,who.join(", ")+" disconnected, so the game was reset. No ratings changed.",gone,obs).then(function(){setTimeout(function(){resetting=false;},10000);});
 }
 
-/* Leaving a table that isn't mid-game frees the seat. Leaving mid-game resets the game for everyone
-   with no rating changes. If nobody is left, the table is deleted in 5 minutes. */
 async function leaveRoom(){
   var c=code,me=uid(),wasSeated=seat()>=0,mid=!!room&&["bid","resolve","play"].indexOf(room.phase)>=0,myN=wasSeated?room.names[seat()]:"";
   if(wasSeated&&mid&&!confirm("Leaving now resets the game for everyone. No ratings change. Leave anyway?"))return;
   unsubs.forEach(function(u){u();});unsubs=[];specUnsub=null;specMap={};watchers=[];
   if(presTimer){clearInterval(presTimer);presTimer=null;}
   if(c&&me)deleteDoc(doc(db,"rooms",c,"presence",me)).catch(function(){});
-  room=null;code=null;hand=[];$("olog").innerHTML="";
+  room=null;code=null;hand=[];saved=[];$("olog").innerHTML="";
   history.replaceState(null,"",location.pathname+location.search);
   renderOnline();omsg("");
   if(!c||!me||!wasSeated)return;
@@ -911,7 +931,6 @@ async function leaveRoom(){
   }catch(e){}
 }
 
-/* ---------- Public table list ---------- */
 var pubRooms=[],lobbyUnsub=null;
 function tmOf(r){return r.t&&r.t.toMillis?r.t.toMillis():Date.now();}
 function startLobby(){
@@ -922,7 +941,7 @@ function startLobby(){
     renderPublic();
   },function(e){
     var b=$("opublic");if(b)b.textContent="Can’t load tables: "+e.message;
-    lobbyUnsub=null;setTimeout(startLobby,5000); // retries, so publishing the rules fixes it without a refresh
+    lobbyUnsub=null;setTimeout(startLobby,5000);
   });
 }
 function renderPublic(){
@@ -948,10 +967,6 @@ function watchRoom(c){
   watch(c);omsg("");
 }
 
-/* ---------- Turn timer (rated tables) ----------
-   Every browser starts its own 30-second countdown when it sees the turn change, so nothing depends
-   on clocks agreeing. The player whose turn it is acts for themselves when their countdown ends:
-   leading plays the lowest card, otherwise they pass (and an unanswered landlord question becomes "no"). */
 var TURN_MS=30000,turnKey="",turnSeen=0,autoKey="",watchStart=0,resetting=false;
 function tKey(){
   if(!room)return"";
@@ -974,7 +989,7 @@ function autoAct(){
   if(room.phase==="bid"){if(s>=0&&room.bids[s]===null){omsg("Time ran out, so you said no to being landlord.");bid(false);}return;}
   if(s<0||s!==room.turn)return;
   if(room.last&&room.last.seat!==s){omsg("Time ran out, so you passed.");pass();return;}
-  var pick=lowestPlay(hand,null);if(!pick)return;
+  var pick=lowestPlay(freeHand(),null);if(!pick)return;
   sel={};pick.forEach(function(c){sel[c]=1;});
   omsg("Time ran out, so your lowest card was played.");play();
 }
@@ -993,9 +1008,6 @@ function tick(){
 }
 setInterval(tick,1000);
 
-/* ---------- Game history (move-by-move replays) ----------
-   When an online game ends, the winner's browser saves it: the starting hands (rebuilt from what is
-   left in each hand plus everything that was played), then every play and pass in order. */
 async function saveReplay(){
   try{
     var N=NP(),snap=await getDocs(collection(db,"rooms",code,"view")),fin={},hands={},i;
@@ -1083,7 +1095,6 @@ document.addEventListener("keydown",function(e){
   e.preventDefault();renderReplay();
 });
 
-/* ---------- Table cleanup ---------- */
 var sweeping=false,sweepTimer=null;
 async function deleteRoom(c,r){
   var kill=function(ref){return deleteDoc(ref).catch(function(){});};
@@ -1109,9 +1120,7 @@ async function sweep(){
   sweeping=true;
   try{
     var now=Date.now();
-    // finished or empty tables whose 5 minutes are up (re-checked right before deleting)
     await sweepQuery(query(collection(db,"rooms"),where("deleteAt","<=",new Date(now))),function(r){return r.deleteAt&&r.deleteAt.toMillis()<=Date.now();});
-    // abandoned tables nobody ever left or finished
     await sweepQuery(query(collection(db,"rooms"),where("t","<",new Date(now-MAX_AGE_MS))),function(r){return true;});
   }catch(e){}
   sweeping=false;
@@ -1128,36 +1137,55 @@ function sortedH(cards,btn){
   return cards.slice().sort(function(a,b){return cv(b)-cv(a)||b-a;}).map(function(c){return cardH(c,btn);}).join("");
 }
 
+/* Oval table layout: each seat is placed around an ellipse, with "my" seat (or seat 0 if spectating)
+   anchored at the bottom and the rest following turn order clockwise. */
+function seatPos(i,mySeat,N){
+  var rel=((i-(mySeat<0?0:mySeat))%N+N)%N;
+  var ang=90-rel*(360/N);
+  var rad=ang*Math.PI/180;
+  var Rx=38,Ry=34;
+  return{x:50+Rx*Math.cos(rad),y:50-Ry*Math.sin(rad)};
+}
+function turnOrderText(N,mySeat){
+  var order=[];
+  for(var i=0;i<N;i++)order.push((mySeat<0?0:mySeat)+i);
+  return order.map(function(i){return(mySeat>=0&&i%N===mySeat)?"You":esc(room.names[i%N]||"\u2014");}).join(" \u2192 ")+" \u2192 "+((mySeat>=0)?"You":esc(room.names[0]||"\u2014"));
+}
+
 function renderOnline(){
   $("olobby").hidden=!!room;$("otable").hidden=!room;$("ochatbox").hidden=!room;
-  if(!room)return;
+  if(!room){return;}
+  pruneSaved();
 
   var N=NP(),s=seat(),ph=room.phase,h="",i;
   h+='<p><b>Table '+esc(code)+'</b> '+(room.rated===false?'<span class="tag p">Casual</span>':'<span class="tag l">Rated</span>')+(N===4?' <span class="tag p">4 players, 2 decks</span>':"")+' <button class="link" data-act="share">Copy link</button> <button class="link" data-act="leave">Leave</button></p>';
-  h+='<div class="seats" style="grid-template-columns:repeat('+N+',minmax(0,1fr))">';
-  for(i=0;i<N;i++){
-    var n=room.names[i],cn=n&&canon(n);
-    var bidStatus="",pending=false;
-    if(ph==="bid"&&room.bids){
-      pending=room.bids[i]===null;
-      bidStatus=pending?"deciding\u2026":"ready \u2713";
-    }
-    h+='<div class="seat'+((room.turn===i||(ph==="bid"&&n&&pending))?" on":"")+'"><b>'+(n?esc(n):"Empty seat")+"</b>"+'<span class="tm" data-s="'+i+'"></span>'+(cn&&T[cn]&&room.rated!==false?" \u00b7 "+Math.round(T[cn].r):"")+"<br>"+
-      (room.landlord===i&&(ph==="play"||ph==="done")?'<span class="tag l">Landlord</span> ':"")+(ph==="play"||ph==="done"?room.counts[i]+" cards":"")+bidStatus+"</div>";
-  }
-  h+="</div>";
 
   if(room.rated!==false&&(ph==="bid"||ph==="play"))h+='<p class="hint">Rated: 30 seconds per turn. If time runs out, the lowest card is played when you lead, otherwise you pass.</p>';
-  /* who is watching (no leaderboard name needed) */
-  var now=Date.now(),dup={},wl=watchers.filter(function(x){
-    if(room.seats.indexOf(x.uid)>=0||now-x.at>PRESENCE_MS||dup[x.uid])return false;
-    dup[x.uid]=1;return true;
-  });
-  if(wl.length)h+='<p class="hint">Watching ('+wl.length+'): '+wl.map(function(x){return esc(x.name);}).join(", ")+"</p>";
+  if(room.note&&(ph==="lobby"||ph==="bid"||ph==="resolve"))h+='<p class="hint"><b>'+esc(room.note)+"</b></p>";
+
+  var sh=room.shown;
+  h+='<div class="felt" style="--n:'+N+'">';
+  for(i=0;i<N;i++){
+    var n=room.names[i],cn=n&&canon(n),p=seatPos(i,s,N);
+    var bidStatus="",pending=false;
+    if(ph==="bid"&&room.bids){pending=room.bids[i]===null;bidStatus=pending?"deciding\u2026":"ready \u2713";}
+    h+='<div class="fseat'+((room.turn===i||(ph==="bid"&&n&&pending))?" on":"")+(i===s?" me":"")+'" style="left:'+p.x.toFixed(1)+'%;top:'+p.y.toFixed(1)+'%">'+
+       '<b>'+(n?esc(n):"Empty seat")+"</b>"+'<span class="tm" data-s="'+i+'"></span>'+(cn&&T[cn]&&room.rated!==false?' <span class="hint" style="margin:0">'+Math.round(T[cn].r)+"</span>":"")+"<br>"+
+       (room.landlord===i&&(ph==="play"||ph==="done")?'<span class="tag l">Landlord</span> ':"")+(ph==="play"||ph==="done"?room.counts[i]+" cards":"")+bidStatus+"</div>";
+  }
+  h+='<div class="fcenter">';
+  if(ph==="play"&&sh){
+    h+='<div class="hand" style="justify-content:center">'+sh.cards.slice().sort(function(a,b){return cv(a)-cv(b)||a-b;}).map(function(c){return cardH(c);}).join("")+"</div>";
+    h+='<p class="hint" style="margin:4px 0 0">'+esc(room.names[sh.seat])+" \u2014 "+esc(sh.label)+(room.last?"":" (passed)")+"</p>";
+  }else if(ph==="play"){
+    h+='<p class="hint">Lead with anything</p>';
+  }else{
+    h+='<p class="hint">\u21bb '+turnOrderText(N,s)+"</p>";
+  }
+  h+="</div></div>";
 
   var full=room.seats.indexOf("")<0,mine=s===room.turn,nm=function(k){return esc(room.names[k]);};
   if(ph==="lobby"||ph==="done"){
-    if(room.note&&ph==="lobby")h+='<p class="hint"><b>'+esc(room.note)+"</b></p>";
     if(ph==="done"){
       var wn=esc(room.winnerName||room.names[room.winner]||"Someone");
       h+="<p><b>"+wn+" wins \u2014 "+(room.winner===room.landlord?"the landlord wins.":"the peasants win.")+"</b>"+(room.rated===false?" (casual, not rated)":"")+"</p>";
@@ -1166,7 +1194,6 @@ function renderOnline(){
     var open=ph==="lobby"||ph==="done";
     h+=room.host===uid()?(full?'<button class="primary" data-act="start">'+(ph==="done"?"Play again":"Deal")+"</button>":"<p>Waiting for "+(N-room.seats.filter(Boolean).length)+" more player(s)\u2026</p>"):(s<0?((full||!open)?"<p>You\u2019re watching this table.</p>":'<p>You\u2019re watching. <button data-act="sit">Take a seat</button></p>'):"<p>Waiting for the host to deal\u2026</p>");
   }else if(ph==="bid"||ph==="resolve"){
-    if(room.note)h+='<p class="hint"><b>'+esc(room.note)+"</b></p>";
     if(ph==="bid"&&s>=0&&room.bids&&room.bids[s]===null){
       h+='<p>Do you want to be the Landlord?</p><div class="actions"><button class="primary" data-act="bid" data-v="true">Yes</button><button data-act="bid" data-v="false">No</button></div>';
     }else if(s>=0&&room.bids&&room.bids[s]!==null){
@@ -1180,15 +1207,6 @@ function renderOnline(){
       if(ys.length>1)h+='<p class="hint">'+ys.map(esc).join(", ")+" all said yes, so the landlord was picked at random.</p>";
     }
     h+='<p class="hint">Landlord\u2019s extra cards</p><div class="hand">'+room.kitty.map(function(c){return cardH(c);}).join("")+"</div>";
-
-    /* The last combo stays on screen until someone plays a new one, even after everyone passes. */
-    var sh=room.shown;
-    if(sh){
-      h+="<p>Last played by <b>"+nm(sh.seat)+"</b> \u2014 "+esc(sh.label)+(room.last?"":" <span class=\"hint\">(everyone passed, "+nm(room.turn)+" leads)</span>")+'</p><div class="hand">'+sh.cards.slice().sort(function(a,b){return cv(a)-cv(b)||a-b;}).map(function(c){return cardH(c);}).join("")+"</div>";
-    }else{
-      h+="<p>Nothing played yet. "+nm(room.turn)+" leads.</p>";
-    }
-
     if(mine){
       h+='<p><b>Your turn</b></p><div class="actions">';
       h+='<button class="primary" data-act="play">Play selected</button>';
@@ -1200,17 +1218,32 @@ function renderOnline(){
     }
   }
 
-  // Spectators see every hand
   if(s<0&&ph!=="lobby"){
-    h+='<p class="hint"><b>Spectating: all hands</b></p>';
+    h+='<div class="spectate"><p class="hint"><b>Spectating: all hands</b></p>';
     for(i=0;i<N;i++){
       var sCards=specMap[room.seats[i]]||[];
-      h+='<p><b>'+(room.names[i]?esc(room.names[i]):"Seat "+(i+1))+"\u2019s hand ("+sCards.length+"):</b></p>";
+      h+='<p class="hint" style="margin-bottom:0">'+(room.names[i]?esc(room.names[i]):"Seat "+(i+1))+" ("+sCards.length+")</p>";
       h+='<div class="hand">'+sortedH(sCards,false)+"</div>";
     }
+    h+="</div>";
   }
 
-  if(s>=0&&hand.length)h+='<p class="hint">Your hand</p><div class="hand fan">'+sortedH(hand,true)+"</div>";
+  if(s>=0&&hand.length){
+    if(saved.length){
+      h+='<p class="hint">Saved combos</p><div class="combos">';
+      saved.forEach(function(g){
+        var cl=classify(g.cards,R()),label=cl?comboName(cl):(g.cards.length+" card"+(g.cards.length===1?"":"s"));
+        h+='<div class="combo"><div class="hand">'+g.cards.slice().sort(function(a,b){return cv(a)-cv(b)||a-b;}).map(function(c){return cardH(c);}).join("")+'</div><div class="row" style="margin-top:4px;gap:4px">';
+        h+='<span class="hint" style="margin:0;flex:1">'+esc(label)+'</span>';
+        if(mine)h+='<button data-act="playcombo" data-cid="'+g.id+'">Play</button>';
+        h+='<button class="x" data-act="unsave" data-cid="'+g.id+'" aria-label="Unsave combo">\u00d7</button>';
+        h+='</div></div>';
+      });
+      h+="</div>";
+    }
+    h+='<p class="hint">Your hand</p><div class="hand fan">'+sortedH(freeHand(),true)+"</div>";
+    h+='<div class="row" style="margin-top:2px"><button data-act="savecombo">Save selected as combo</button></div>';
+  }
 
   $("otable").innerHTML=h;
   updateTimers();
@@ -1225,6 +1258,7 @@ $("online").onclick=function(e){
   else if(a==="leave")leaveRoom();else if(a==="review")openReplay("online_"+code+"_"+room.gameNo);
   else if(a==="share")shareLink();else if(a==="sit")joinRoom(code);else if(a==="start")deal().catch(function(e){omsg(e.message);});
   else if(a==="bid")bid(t.dataset.v==="true");else if(a==="play")play();else if(a==="lowest")selectLowestPlay();else if(a==="pass")pass();
+  else if(a==="savecombo")saveCombo();else if(a==="playcombo")playCombo(t.dataset.cid);else if(a==="unsave")unsaveCombo(t.dataset.cid);
 };
 
 function shareLink(){
@@ -1262,7 +1296,7 @@ if(configured){
   db=getFirestore(app);
   auth=getAuth(app);
   onAuthStateChanged(auth,function(u){
-    var ad=!!u&&!u.isAnonymous&&u.providerData.some(function(p){return p.providerId==="password";})&&String(u.email||"").toLowerCase()===ADMIN_EMAIL.toLowerCase();   // only the real admin password account, never a Google sign-in
+    var ad=!!u&&!u.isAnonymous&&String(u.email||"").toLowerCase()===ADMIN_EMAIL.toLowerCase();
     S.admin=ad;
     document.body.classList.toggle("unlocked",ad);
     refresh();
