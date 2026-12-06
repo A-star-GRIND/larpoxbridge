@@ -83,10 +83,24 @@ body.unlocked #lockForm{display:none}
 .seats{display:grid;gap:8px;margin-bottom:12px}
 .seat{border:1px solid var(--line);border-radius:8px;padding:8px;font-size:13px;overflow-wrap:anywhere}
 .seat.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
-.hand{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 12px;padding-top:8px}
-.card{min-width:42px;padding:8px 6px;font-size:14px;font-weight:600;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);display:inline-block;text-align:center;line-height:1.2}
-.card.red{color:var(--land)}
-button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.hand{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px;padding-top:10px}
+.hand.fan{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;gap:0;padding:16px 4px 10px;-webkit-overflow-scrolling:touch}
+.hand.fan .card{margin-left:-20px;flex:0 0 auto}
+.hand.fan .card:first-child{margin-left:0}
+.card{position:relative;width:46px;height:64px;border-radius:7px;background:#fdfdfd;color:#1b1b1b;border:1px solid rgba(0,0,0,.18);box-shadow:0 1px 2px rgba(0,0,0,.2),0 2px 5px rgba(0,0,0,.12);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-family:Arial,sans-serif;padding:0;flex:0 0 auto;transition:transform .12s ease,box-shadow .12s ease;vertical-align:top}
+.card.red{color:#c21f1f}
+.card .cnr{position:absolute;top:3px;left:4px;font-size:11px;line-height:1.05;text-align:left;letter-spacing:-.5px}
+.card .cnr.br{top:auto;left:auto;bottom:3px;right:4px;transform:rotate(180deg)}
+.card .pip{font-size:19px;line-height:1}
+.card.joker{background:linear-gradient(160deg,#fdfdfd,#eef0f3)}
+.card.joker .pip{font-size:10px;font-weight:800;letter-spacing:2px;writing-mode:vertical-rl;transform:rotate(180deg)}
+.card.joker.big .pip{color:#c21f1f}
+.card.joker.small .pip{color:#1b1b1b}
+button.card{cursor:pointer}
+button.card:hover{transform:translateY(-7px);box-shadow:0 4px 10px rgba(0,0,0,.3);z-index:2}
+button.card.sel{transform:translateY(-18px);box-shadow:0 0 0 2px var(--accent),0 6px 14px rgba(0,0,0,.3);z-index:3}
+.hand.fan button.card:hover{z-index:4}
+.hand.fan button.card.sel{z-index:5}
 .chatlog{height:150px;overflow-y:auto;border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin:4px 0 8px;font-size:14px;background:var(--bg)}
 .chatlog p{margin:2px 0;overflow-wrap:anywhere}
 .mvs{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0;max-height:220px;overflow-y:auto}
@@ -109,8 +123,14 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
   section,details{padding:14px}
   .seats{gap:6px}
   .seat{padding:6px;font-size:12px}
-  .hand{gap:3px}
-  .card{min-width:30px;padding:7px 3px;font-size:13px}
+  .hand{gap:4px}
+  .card{width:34px;height:48px}
+  .card .pip{font-size:14px}
+  .card .cnr{font-size:8px;top:2px;left:3px}
+  .card .cnr.br{bottom:2px;right:3px}
+  .card.joker .pip{font-size:7px;letter-spacing:1px}
+  .hand.fan .card{margin-left:-15px}
+  button.card.sel{transform:translateY(-12px)}
   .actions button,.actions button.primary{flex-basis:80px;font-size:14px}
 }
 </style>
@@ -206,9 +226,6 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
     <button class="primary" id="impBtn">Import games</button>
     <p class="hint" id="impMsg" role="status"></p>
   </details>
-  <p class="hint" style="text-align:center;margin-top:24px">
-    larpoxbridge uses <a href="https://www.ip2location.io/" target="_blank" rel="noopener noreferrer">IP2Location.io</a> IP geolocation web service.
-  </p>
 </div>
 
 <script type="module">
@@ -228,7 +245,7 @@ const firebaseConfig = {
 };
 /* ================================================================ */
 
-const ADMIN_EMAIL="BrianDong22@gmail.com";
+const ADMIN_EMAIL="BrianDongg22@gmail.com";
 const LOCK_GAMES=true;            // physical games need the passcode (Unlock) to be recorded
 const APPCHECK_SITE_KEY="";       // optional: paste a reCAPTCHA v3 site key to turn on Firebase App Check
 const DEL_MS=5*60*1000;          // a finished or empty table is deleted this long after
@@ -440,6 +457,8 @@ $("ddel").onclick=async function(){
   }catch(e){m.textContent="Couldn\u2019t delete: "+e.message;$("ddel").disabled=false;}
 };
 ['dfrom','dto'].forEach(function(id){$(id).addEventListener("input",function(){$("ddel").disabled=true;});});
+
+
 
 /* ---------- Online play ---------- */
 var CL=["3","4","5","6","7","8","9","10","J","Q","K","A","2"],SU=["\u2660","\u2665","\u2666","\u2663"];
@@ -1099,8 +1118,11 @@ async function sweep(){
 }
 
 function cardH(c,btn){
-  var b=cb(c),red=b<52?((b&3)==1||(b&3)==2):b==53,tag=btn?"button":"span";
-  return"<"+tag+(btn?' data-id="'+c+'"':"")+' class="card'+(red?" red":"")+(sel[c]?" sel":"")+'">'+clab(c)+"</"+tag+">";
+  var b=cb(c),isJoker=b>=52,red=!isJoker&&((b&3)==1||(b&3)==2),tag=btn?"button":"span";
+  var cls="card"+(red?" red":"")+(sel[c]?" sel":"")+(isJoker?(b===52?" joker small":" joker big"):"");
+  var inner=isJoker?'<span class="pip">JOKER</span>'
+    :(function(){var rank=CL[b>>2],suit=SU[b&3];return'<span class="cnr">'+rank+"<br>"+suit+'</span><span class="pip">'+suit+'</span><span class="cnr br">'+rank+"<br>"+suit+"</span>";})();
+  return"<"+tag+(btn?' data-id="'+c+'"':"")+' class="'+cls+'">'+inner+"</"+tag+">";
 }
 function sortedH(cards,btn){
   return cards.slice().sort(function(a,b){return cv(b)-cv(a)||b-a;}).map(function(c){return cardH(c,btn);}).join("");
@@ -1157,7 +1179,7 @@ function renderOnline(){
       var ys=[];room.bids.forEach(function(b,k){if(b===true)ys.push(room.names[k]);});
       if(ys.length>1)h+='<p class="hint">'+ys.map(esc).join(", ")+" all said yes, so the landlord was picked at random.</p>";
     }
-    h+="<p>Landlord\u2019s extra cards: "+room.kitty.map(function(c){return cardH(c);}).join("")+"</p>";
+    h+='<p class="hint">Landlord\u2019s extra cards</p><div class="hand">'+room.kitty.map(function(c){return cardH(c);}).join("")+"</div>";
 
     /* The last combo stays on screen until someone plays a new one, even after everyone passes. */
     var sh=room.shown;
@@ -1188,7 +1210,7 @@ function renderOnline(){
     }
   }
 
-  if(s>=0&&hand.length)h+='<p class="hint">Your hand</p><div class="hand">'+sortedH(hand,true)+"</div>";
+  if(s>=0&&hand.length)h+='<p class="hint">Your hand</p><div class="hand fan">'+sortedH(hand,true)+"</div>";
 
   $("otable").innerHTML=h;
   updateTimers();
@@ -1240,7 +1262,7 @@ if(configured){
   db=getFirestore(app);
   auth=getAuth(app);
   onAuthStateChanged(auth,function(u){
-    var ad=!!u&&!u.isAnonymous&&String(u.email||"").toLowerCase()===ADMIN_EMAIL.toLowerCase();   // only the real admin account, not just any email/password account
+    var ad=!!u&&!u.isAnonymous&&u.providerData.some(function(p){return p.providerId==="password";})&&String(u.email||"").toLowerCase()===ADMIN_EMAIL.toLowerCase();   // only the real admin password account, never a Google sign-in
     S.admin=ad;
     document.body.classList.toggle("unlocked",ad);
     refresh();
