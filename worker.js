@@ -53,13 +53,54 @@ function ipv4ToInt(value) {
   }
   return n >>> 0;
 }
+/* Expand an IPv6 address (including :: compression and embedded IPv4) into a
+   128-bit integer so both exact and prefix matches work. */
+function ipv6ToInt(value) {
+  let s = String(value || "").toLowerCase().trim();
+  if (s.indexOf(":") < 0) return null;
+  const lastColon = s.lastIndexOf(":");
+  const tail = s.slice(lastColon + 1);
+  if (tail.indexOf(".") >= 0) { // e.g. ::ffff:192.0.2.1
+    const v4 = ipv4ToInt(tail);
+    if (v4 === null) return null;
+    s = s.slice(0, lastColon + 1) + ((v4 >>> 16) & 0xffff).toString(16) + ":" + (v4 & 0xffff).toString(16);
+  }
+  const halves = s.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - left.length - right.length;
+  if (missing < 0) return null;
+  const groups = left.concat(new Array(missing).fill("0"), right);
+  if (groups.length !== 8) return null;
+  let n = 0n;
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+    n = (n << 16n) | BigInt(parseInt(g, 16));
+  }
+  return n;
+}
 function isIgnored(ip, list) {
   const current = String(ip || "").toLowerCase();
   for (const entry of String(list || "").split(",")) {
     const e = entry.trim().toLowerCase();
     if (!e) continue;
     if (e === current) return true;
+    if (e.indexOf(":") >= 0 && current.indexOf(":") >= 0) {
+      const a = ipv6ToInt(e), b = ipv6ToInt(current);
+      if (a !== null && b !== null && a === b) return true;
+    }
     const slash = e.indexOf("/");
+    if (slash > 0 && e.slice(0, slash).indexOf(":") >= 0 && current.indexOf(":") >= 0) {
+      const base = ipv6ToInt(e.slice(0, slash));
+      const addr = ipv6ToInt(current);
+      const bits = Number(e.slice(slash + 1));
+      if (base === null || addr === null || !Number.isInteger(bits) || bits < 0 || bits > 128) continue;
+      const shifted = BigInt(128 - bits);
+      const mask = bits === 0 ? 0n : ((1n << BigInt(bits)) - 1n) << shifted;
+      if ((addr & mask) === (base & mask)) return true;
+      continue;
+    }
     if (slash < 1) continue;
     const base = ipv4ToInt(e.slice(0, slash));
     const addr = ipv4ToInt(current);
@@ -450,6 +491,22 @@ async function handleAdmin(body, request, env, cors) {
 
 export default {
   async fetch(request, env) {
+    /* TEMPORARY diagnostic: open /?check=1 in a browser to see the exact IP
+       Cloudflare passes to the Worker and whether it passes the gate. */
+    if (request.method === "GET" && new URL(request.url).searchParams.get("check") === "1") {
+      const ip = String(request.headers.get("CF-Connecting-IP") || "").trim();
+      let list = [];
+      try {
+        const stored = await env.ALLOWLIST.get("ips", "json");
+        if (Array.isArray(stored)) list = stored;
+      } catch (e) {}
+      return json({
+        ip: ip,
+        gateActive: list.length > 0,
+        allowed: list.length ? isIgnored(ip, list.join(",")) : true,
+      }, 200, { "content-type": "application/json; charset=utf-8" });
+    }
+
     const origin = request.headers.get("Origin") || "";
     const allowed = isAllowedOrigin(origin, env);
     const cors = allowed ? corsHeaders(origin) : {};
