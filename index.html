@@ -204,13 +204,8 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
     <h2 id="h-hist">Recent games</h2>
     <ul class="hist" id="hist"></ul>
     <button class="link admin" id="undo">Undo last game</button>
-  </section>
-
-  <section class="full" id="hsec" aria-labelledby="h-rp">
-    <h2 id="h-rp">Game history</h2>
-    <p class="hint">Every online game is saved move by move. Open one to step through it, with every hand visible.</p>
-    <div id="rplist"></div>
-    <div id="rpview" hidden></div>
+    <button class="link admin" id="rebuild">Rebuild ratings from history</button>
+    <p class="hint admin" id="rbMsg" role="status"></p>
   </section>
 
   <details class="full admin">
@@ -231,7 +226,6 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
     <label><input type="checkbox" id="rigLand" style="width:auto"> Also give them the landlord role when they say yes</label>
     <p class="hint" id="rigMsg" role="status"></p>
   </details>
-
   <details class="full admin">
     <summary>Import past games</summary>
     <p class="hint">One game per line, oldest first: landlord, peasant, peasant, winner. Write L if the landlord won and P if the peasants won. New names are added as players automatically.</p>
@@ -269,7 +263,8 @@ const PRESENCE_MS=75*1000;       // a watcher counts as present for this long af
 const DEF={start:500,scale:400,offset:0,offset4:0,kNew:40,kMid:24,kEst:16,prov:20,est:100};
 const configured=!/^(PASTE|__)/.test(firebaseConfig.apiKey);   // placeholder = not connected (e.g. opened without the build step)
 let db=null,auth=null;
-const S={admin:false,players:[],ids:{},games:[],cfg:Object.assign({},DEF)};
+const S={admin:false,players:[],ids:{},cfg:Object.assign({},DEF)};
+let Sum=null;   // the one small "meta/ratings" doc: cumulative rows + a capped recent-games list, kept in sync incrementally so we never have to re-read the whole games history just to show the leaderboard
 let T={};
 
 function $(id){return document.getElementById(id);}
@@ -290,18 +285,69 @@ function calc(T,g,c){
   var tot=w.reduce(function(x,y){return x+y;},0),pool=K*(s-e);
   return {e:e,dl:pool,dp:w.map(function(x){return-pool*x/tot;})};
 }
+function sumRow(n){
+  var r=Sum&&Sum.rows&&Sum.rows[n];
+  return r?Object.assign({},r):{r:S.cfg.start,g:0,lg:0,lw:0,pg:0,pw:0};
+}
+/* T is read straight from the "meta/ratings" summary doc (one cheap read for every visitor),
+   not recomputed from the full games history on every page load. */
 function replay(){
-  var T={},c=S.cfg;
-  S.players.forEach(function(n){T[n]={r:c.start,g:0,lg:0,lw:0,pg:0,pw:0};});
-  S.games.forEach(function(g){
-    g.res=null;
-    var ps=peas(g);
-    if(!(T[g.l]&&ps.every(function(n){return T[n];})))return;
-    var x=calc(T,g,c);g.res=x;
-    T[g.l].r+=x.dl;T[g.l].g++;T[g.l].lg++;if(g.w)T[g.l].lw++;
-    ps.forEach(function(n,i){T[n].r+=x.dp[i];T[n].g++;T[n].pg++;if(!g.w)T[n].pw++;});
-  });
+  var T={};
+  S.players.forEach(function(n){T[n]=sumRow(n);});
   return T;
+}
+/* Full recompute from the complete games history. Only ever called by rare admin actions
+   (import, bulk delete) that can't be applied as a single incremental update, so paying for
+   one full read of the games collection here is fine — it just must not happen on every visit. */
+async function rebuildSummary(){
+  var snap=await getDocs(query(collection(db,"games"),orderBy("t"))),all=[],c=S.cfg;
+  snap.forEach(function(d){var x=d.data({serverTimestamps:"estimate"});all.push({id:d.id,l:x.l,a:x.a,b:x.b,c:x.c||"",w:x.w,t:x.t&&x.t.toMillis?x.t.toMillis():null});});
+  var rows={};
+  all.forEach(function(g){
+    var ps=peas(g);
+    if(!rows[g.l])rows[g.l]={r:c.start,g:0,lg:0,lw:0,pg:0,pw:0};
+    ps.forEach(function(n){if(!rows[n])rows[n]={r:c.start,g:0,lg:0,lw:0,pg:0,pw:0};});
+    var x=calc(rows,g,c);g.dl=x.dl;g.dp=x.dp;
+    rows[g.l].r+=x.dl;rows[g.l].g++;rows[g.l].lg++;if(g.w)rows[g.l].lw++;
+    ps.forEach(function(n,i){rows[n].r+=x.dp[i];rows[n].g++;rows[n].pg++;if(!g.w)rows[n].pw++;});
+  });
+  var recent=all.slice(-20);
+  await setDoc(doc(db,"meta","ratings"),{cfg:c,rows:rows,recent:recent,n:all.length,updatedAt:serverTimestamp()});
+}
+/* Applies one new game as a small transaction against the summary doc only — O(1) reads no
+   matter how much game history already exists. Pass gid for a deterministic id (used by online
+   games, so a repeat call is a safe no-op instead of double-recording). */
+async function addGameTx(g,gid){
+  var sref=doc(db,"meta","ratings"),gref=gid?doc(db,"games",gid):doc(collection(db,"games"));
+  await runTransaction(db,async function(tx){
+    if(gid){var gd=await tx.get(gref);if(gd.exists())return;}
+    var sd=await tx.get(sref),sum=sd.exists()?sd.data():{cfg:S.cfg,rows:{},recent:[],n:0};
+    var rows=Object.assign({},sum.rows||{}),ps=peas(g);
+    function row(n){return rows[n]?Object.assign({},rows[n]):{r:S.cfg.start,g:0,lg:0,lw:0,pg:0,pw:0};}
+    var Tloc={};Tloc[g.l]=row(g.l);ps.forEach(function(n){Tloc[n]=row(n);});
+    var x=calc(Tloc,g,S.cfg);
+    Tloc[g.l].r+=x.dl;Tloc[g.l].g++;Tloc[g.l].lg++;if(g.w)Tloc[g.l].lw++;
+    ps.forEach(function(n,i){Tloc[n].r+=x.dp[i];Tloc[n].g++;Tloc[n].pg++;if(!g.w)Tloc[n].pw++;});
+    rows[g.l]=Tloc[g.l];ps.forEach(function(n){rows[n]=Tloc[n];});
+    var rec=Object.assign({id:gref.id,dl:x.dl,dp:x.dp},g,{t:Date.now()}),recent=(sum.recent||[]).concat([rec]).slice(-20);
+    tx.set(gref,Object.assign({},g,{t:serverTimestamp()}));
+    tx.set(sref,{cfg:S.cfg,rows:rows,recent:recent,n:(sum.n||0)+1,updatedAt:serverTimestamp()});
+  });
+  return gref.id;
+}
+/* Reverses the most recent game by undoing its exact stored delta — no full-history read needed. */
+async function undoLastGame(){
+  var sref=doc(db,"meta","ratings");
+  await runTransaction(db,async function(tx){
+    var sd=await tx.get(sref);if(!sd.exists())return;
+    var sum=sd.data(),recent=(sum.recent||[]).slice();if(!recent.length)return;
+    var g=recent.pop(),rows=Object.assign({},sum.rows||{});
+    function row(n){return rows[n]?Object.assign({},rows[n]):{r:S.cfg.start,g:0,lg:0,lw:0,pg:0,pw:0};}
+    var L=row(g.l);L.r-=g.dl;L.g--;L.lg--;if(g.w)L.lw--;rows[g.l]=L;
+    peas(g).forEach(function(n,i){var P=row(n);P.r-=g.dp[i];P.g--;P.pg--;if(!g.w)P.pw--;rows[n]=P;});
+    tx.set(sref,{cfg:sum.cfg||S.cfg,rows:rows,recent:recent,n:Math.max(0,(sum.n||0)-1),updatedAt:serverTimestamp()});
+    tx.delete(doc(db,"games",g.id));
+  });
 }
 
 function fillSelects(){
@@ -345,14 +391,14 @@ function renderBoard(){
 }
 function renderHist(){
   var u=$("hist");u.innerHTML="";
-  var gs=S.games.slice(-15).reverse();
+  var gs=((Sum&&Sum.recent)||[]).slice(-15).reverse();
   $("undo").style.display=(gs.length&&db&&S.admin)?"":"none";
   if(!gs.length){u.appendChild(el("li","No games recorded yet.","empty"));return;}
   gs.forEach(function(g){
-    var li=el("li"),r=g.res;
+    var li=el("li");
     li.appendChild(el("span",g.w?"Landlord won":"Peasants won","tag "+(g.w?"l":"p")));
     li.appendChild(document.createTextNode(" "+g.l+" (landlord) vs "+peas(g).join(", ")+". "));
-    if(r)li.appendChild(el("span",sign(r.dl)+" / "+r.dp.map(sign).join(" / ")));
+    if(g.dl!=null)li.appendChild(el("span",sign(g.dl)+" / "+g.dp.map(sign).join(" / ")));
     if(g.t)li.appendChild(el("div",stamp(g.t),"hint"));
     u.appendChild(li);
   });
@@ -371,17 +417,23 @@ $("addForm").onsubmit=function(e){
 };
 $("record").onclick=function(){
   if(!db||(LOCK_GAMES&&!S.admin))return;
-  var g={l:$("selL").value,a:$("selA").value,b:$("selB").value,w:$("wl").checked,t:serverTimestamp()},m=$("recMsg");
+  var g={l:$("selL").value,a:$("selA").value,b:$("selB").value,w:$("wl").checked},m=$("recMsg");
   m.style.color="var(--muted)";m.textContent="Saving\u2026";$("record").disabled=true;
-  addDoc(collection(db,"games"),g).then(function(){
+  addGameTx(g).then(function(){
     m.textContent="Game recorded.";
   }).catch(function(e){
     m.style.color="var(--land)";m.textContent="Couldn\u2019t record the game: "+e.message;
-  }).then(function(){renderPreview();});
+  }).then(function(){$("record").disabled=false;renderPreview();});
 };
 $("undo").onclick=function(){
-  var g=S.games[S.games.length-1];
-  if(g&&db)deleteDoc(doc(db,"games",g.id)).catch(fail);
+  if(db)undoLastGame().catch(fail);
+};
+$("rebuild").onclick=async function(){
+  if(!db)return;
+  var m=$("rbMsg");m.textContent="Rebuilding from the full games history\u2026";$("rebuild").disabled=true;
+  try{await rebuildSummary();m.textContent="Ratings rebuilt from the full history.";}
+  catch(e){m.textContent="Couldn\u2019t rebuild: "+e.message;}
+  $("rebuild").disabled=false;
 };
 ["selL","selA","selB","wl","wp"].forEach(function(id){$(id).addEventListener("change",renderPreview);});
 
@@ -427,6 +479,8 @@ $("impBtn").onclick=async function(){
       await batch.commit();
     }
     $("imp").value="";
+    msg.textContent="Imported "+games.length+" games"+(newNames.length?" and "+newNames.length+" new players":"")+". Rebuilding ratings\u2026";
+    await rebuildSummary();
     msg.textContent="Imported "+games.length+" games"+(newNames.length?" and "+newNames.length+" new players":"")+".";
   }catch(e){msg.textContent="Couldn\u2019t import: "+e.message;}
   $("impBtn").disabled=false;
@@ -436,30 +490,38 @@ $("impBtn").onclick=async function(){
 function dRange(){
   var f=$("dfrom").value,t=$("dto").value;
   if(!f||!t)return null;
-  var a=new Date(f).getTime(),b=new Date(t).getTime();
-  if(isNaN(a)||isNaN(b)||a>b)return null;
-  return S.games.filter(function(g){return g.t&&g.t>=a&&g.t<=b;});
+  var a=new Date(f),b=new Date(t);
+  if(isNaN(+a)||isNaN(+b)||a>b)return null;
+  return{a:a,b:b};
 }
-$("dprev").onclick=function(){
-  var m=$("dmsg"),list=dRange();$("ddel").disabled=true;
-  if(!list){m.textContent="Pick a valid From and To time (From must be before To).";return;}
-  if(!list.length){m.textContent="No games in that window.";return;}
-  var ts=list.map(function(g){return g.t;});
-  m.textContent=list.length+" of "+S.games.length+" games would be removed, from "+stamp(Math.min.apply(null,ts))+" to "+stamp(Math.max.apply(null,ts))+".";
-  $("ddel").disabled=false;
+var dLast=null;
+$("dprev").onclick=async function(){
+  var m=$("dmsg"),r=dRange();$("ddel").disabled=true;dLast=null;
+  if(!r){m.textContent="Pick a valid From and To time (From must be before To).";return;}
+  m.textContent="Checking\u2026";
+  try{
+    var snap=await getDocs(query(collection(db,"games"),where("t",">=",r.a),where("t","<=",r.b)));
+    dLast=snap.docs.map(function(d){return d.id;});
+    if(!dLast.length){m.textContent="No games in that window.";return;}
+    m.textContent=dLast.length+" game(s) in that window would be removed.";
+    $("ddel").disabled=false;
+  }catch(e){m.textContent="Couldn\u2019t check: "+e.message;}
 };
 $("ddel").onclick=async function(){
-  var list=dRange(),m=$("dmsg");
+  var list=dLast,m=$("dmsg");
   if(!list||!list.length||!db)return;
   if(!confirm("Permanently delete "+list.length+" games? This can\u2019t be undone."))return;
   $("ddel").disabled=true;m.textContent="Deleting\u2026";
   try{
     for(var i=0;i<list.length;i+=400){
       var b=writeBatch(db);
-      list.slice(i,i+400).forEach(function(g){b.delete(doc(db,"games",g.id));});
+      list.slice(i,i+400).forEach(function(id){b.delete(doc(db,"games",id));});
       await b.commit();
     }
+    m.textContent="Deleted "+list.length+" games. Rebuilding ratings\u2026";
+    await rebuildSummary();
     m.textContent="Deleted "+list.length+" games.";
+    dLast=null;
   }catch(e){m.textContent="Couldn\u2019t delete: "+e.message;$("ddel").disabled=false;}
 };
 ['dfrom','dto'].forEach(function(id){$(id).addEventListener("input",function(){$("ddel").disabled=true;});});
@@ -474,7 +536,7 @@ var watchers=[],presTimer=null,seen={};           // who has the table open with
    A bot occupies a seat like a real player but has no browser of its own: edit BOT_NAMES below
    to change the names handed out, and the host's own browser plays each bot's turns for it. */
 var BOT_PREFIX="bot:";
-var BOT_NAMES=["Ace","Luna","Fox","Pip","Remy","Sable","Juno","Nico","Wren","Zephyr","Milo","Indigo","Tala","Orin","Sunny","Blaze","Quantative Quandale dingle pringle who is also single the second","Subway boy","discount boy","P Diddy","Daddy Nabeel","Epstien"];
+var BOT_NAMES=["Ace","Luna","Fox","Pip","Remy","Sable","Juno","Nico","Wren","Zephyr","Milo","Indigo","Tala","Orin","Sunny","Blaze","Quantative Quandale dingle pringle who is also single the second","Subway boy","discount boy","P Diddy","Epstien","John pork","Liverpool maid cafe"];
 /* Bot behaviour settings. Edit these numbers to change how often bots pass.
    BOT_TEAMMATE_PASS: chance (0 to 1) that a peasant bot lets a fellow peasant's play stand instead of beating it.
                       1 = always pass on a teammate (the old behaviour), 0 = never, so bots take the lead more often.
@@ -998,7 +1060,7 @@ function onRoom(){
   if(room){
     var key=code+":"+room.gameNo+":"+room.phase;
     if(room.phase==="resolve"&&room.host===uid()&&acted!==key){acted=key;resolve().catch(function(e){omsg(e.message);});}
-    if(room.phase==="done"&&seat()===room.winner&&acted!==key){acted=key;if(room.rated!==false)record();saveReplay();}
+    if(room.phase==="done"&&seat()===room.winner&&acted!==key){acted=key;if(room.rated!==false)record();}
   }
   if(lastSeenGameNo!==(room?room.gameNo:null)){
     lastSeenGameNo=room?room.gameNo:null;
@@ -1042,10 +1104,9 @@ async function resolve(){
 function record(){
   var N=NP(),nm=room.names.map(canon);
   if(nm.some(function(x){return !x;})){omsg("Not added to the leaderboard: every name must match a leaderboard player.");return;}
-  var L=room.landlord,g={l:nm[L],a:nm[(L+1)%N],b:nm[(L+2)%N],w:room.winner===L,t:serverTimestamp()};
+  var L=room.landlord,g={l:nm[L],a:nm[(L+1)%N],b:nm[(L+2)%N],w:room.winner===L};
   if(N===4)g.c=nm[(L+3)%N];
-  var gref=doc(db,"games","online_"+code+"_"+room.gameNo);
-  getDoc(gref).then(function(s){if(!s.exists())return setDoc(gref,g);}).catch(function(e){omsg("Couldn\u2019t add this game to the leaderboard: "+e.message);});
+  addGameTx(g,"online_"+code+"_"+room.gameNo).catch(function(e){omsg("Couldn\u2019t add this game to the leaderboard: "+e.message);});
 }
 
 function bid(v){
@@ -1338,92 +1399,6 @@ function tick(){
 }
 setInterval(tick,1000);
 
-async function saveReplay(){
-  try{
-    var N=NP(),snap=await getDocs(collection(db,"rooms",code,"view")),fin={},hands={},i;
-    snap.forEach(function(d){fin[d.id]=d.data().cards||[];});
-    var mv=(room.moves||[]).slice().sort(function(a,b){return a.i-b.i;});
-    for(i=0;i<N;i++)hands[String(i)]=(fin[room.seats[i]]||[]).slice();
-    mv.forEach(function(m){m.c.forEach(function(c){hands[String(m.s)].push(c);});});
-    await setDoc(doc(db,"replays","online_"+code+"_"+room.gameNo),{names:room.names,n:N,landlord:room.landlord,winner:room.winner,rated:room.rated!==false,kitty:room.kitty||[],hands:hands,moves:mv.map(function(m){return{s:m.s,c:m.c};}),t:serverTimestamp()});
-  }catch(e){}
-}
-var rpList=[],rp=null,rpUnsub=null;
-function startReplays(){
-  if(rpUnsub||!db)return;
-  rpUnsub=onSnapshot(query(collection(db,"replays"),orderBy("t","desc"),limit(20)),function(snap){
-    rpList=snap.docs.map(function(d){return Object.assign({id:d.id},d.data({serverTimestamps:"estimate"}));});
-    renderReplayList();
-  },function(e){var b=$("rplist");if(b)b.textContent="Can\u2019t load game history: "+e.message;rpUnsub=null;setTimeout(startReplays,5000);});
-}
-function renderReplayList(){
-  var box=$("rplist");box.innerHTML="";
-  if(!rpList.length){box.appendChild(el("p","No online games saved yet.","empty"));return;}
-  rpList.forEach(function(r){
-    var row=el("div",null,"pub"),info=el("div",null,"pubinfo"),win=r.winner===r.landlord;
-    info.appendChild(el("b",r.names[r.landlord]+" (landlord)"));
-    info.appendChild(document.createTextNode(" vs "+r.names.filter(function(n,i){return i!==r.landlord;}).join(", ")+" \u00b7 "+(win?"landlord won":"peasants won")+" \u00b7 "+r.moves.length+" moves"+(r.rated?"":" \u00b7 casual")));
-    if(r.t&&r.t.toMillis)info.appendChild(el("div",stamp(r.t.toMillis()),"hint"));
-    row.appendChild(info);
-    var a=el("div",null,"pubacts"),b=el("button","Review");b.dataset.rid=r.id;a.appendChild(b);row.appendChild(a);box.appendChild(row);
-  });
-}
-async function openReplay(id){
-  var d=rpList.filter(function(x){return x.id===id;})[0],v=$("rpview");
-  if(!d){try{var s=await getDoc(doc(db,"replays",id));if(s.exists())d=Object.assign({id:id},s.data());}catch(e){}}
-  if(!d){v.hidden=false;v.textContent="That game is still being saved. Try again in a moment.";v.scrollIntoView({behavior:"smooth",block:"start"});return;}
-  rp={d:d,k:0};renderReplay();v.scrollIntoView({behavior:"smooth",block:"start"});
-}
-function labelOf(cs){return cs.slice().sort(function(a,b){return cv(a)-cv(b)||a-b;}).map(clab).join(" ");}
-function moveText(m){
-  if(!m.c.length)return"Pass";
-  var cl=classify(m.c);return(cl?comboName(cl):"Play")+": "+labelOf(m.c);
-}
-function renderReplay(){
-  var v=$("rpview");
-  if(!rp){v.hidden=true;return;}
-  var d=rp.d,N=d.n,M=d.moves.length,k=rp.k,hands=[],last=null,i;
-  for(i=0;i<N;i++)hands.push((d.hands[String(i)]||[]).slice());
-  for(i=0;i<k;i++){
-    var m=d.moves[i];
-    m.c.forEach(function(c){var x=hands[m.s].indexOf(c);if(x>=0)hands[m.s].splice(x,1);});
-    if(m.c.length)last=m;
-  }
-  var cur=k>0?d.moves[k-1]:null,h='<p><b>'+esc(d.names[d.landlord])+' (landlord)</b> vs '+d.names.filter(function(n,j){return j!==d.landlord;}).map(esc).join(", ")+(d.rated?"":' <span class="tag p">Casual</span>')+' <button class="link" data-rp="close">Close</button></p>';
-  h+='<div class="rpnav"><button data-rp="first" aria-label="Start">\u23ee</button><button data-rp="prev" aria-label="Previous move">\u25c0</button><button data-rp="next" aria-label="Next move">\u25b6</button><button data-rp="last" aria-label="End">\u23ed</button><span class="hint" style="margin:0">Move '+k+' of '+M+' \u00b7 use \u2190 \u2192</span></div>';
-  h+='<div class="seats" style="grid-template-columns:repeat('+N+',minmax(0,1fr))">';
-  for(i=0;i<N;i++)h+='<div class="seat'+(cur&&cur.s===i?" on":"")+'"><b>'+esc(d.names[i])+"</b><br>"+(d.landlord===i?'<span class="tag l">Landlord</span> ':"")+hands[i].length+" cards</div>";
-  h+="</div>";
-  if(k===0)h+='<p class="hint">Starting hands. The landlord\u2019s extra cards ('+d.kitty.map(clab).join(" ")+") are already in their hand.</p>";
-  else h+="<p><b>"+esc(d.names[cur.s])+"</b>: "+esc(moveText(cur))+"</p>";
-  if(last&&last!==cur)h+='<p class="hint">Last played by '+esc(d.names[last.s])+":</p>";
-  if(last)h+='<div class="hand">'+last.c.slice().sort(function(a,b){return cv(a)-cv(b)||a-b;}).map(function(c){return cardH(c);}).join("")+"</div>";
-  if(k===M)h+="<p><b>"+esc(d.names[d.winner])+" wins \u2014 "+(d.winner===d.landlord?"the landlord wins.":"the peasants win.")+"</b></p>";
-  for(i=0;i<N;i++)h+='<p class="hint" style="margin-bottom:0">'+esc(d.names[i])+'</p><div class="hand" style="margin-top:2px">'+sortedH(hands[i],false)+"</div>";
-  h+='<p class="hint">Move list</p><div class="mvs">'+d.moves.map(function(m,j){
-    return'<button class="mv'+(m.s===d.landlord?" ll":"")+(k===j+1?" cur":"")+'" data-k="'+(j+1)+'"><b>'+(j+1)+".</b> "+esc(d.names[m.s])+" "+(m.c.length?esc(labelOf(m.c)):"pass")+"</button>";
-  }).join("")+"</div>";
-  v.innerHTML=h;v.hidden=false;
-}
-$("hsec").onclick=function(e){
-  var t=e.target.closest("[data-rid],[data-rp],[data-k]");if(!t)return;
-  if(t.dataset.rid){openReplay(t.dataset.rid);return;}
-  if(!rp)return;
-  var M=rp.d.moves.length;
-  if(t.dataset.k!==undefined)rp.k=+t.dataset.k;
-  else{
-    var a=t.dataset.rp;
-    if(a==="first")rp.k=0;else if(a==="prev")rp.k=Math.max(0,rp.k-1);else if(a==="next")rp.k=Math.min(M,rp.k+1);else if(a==="last")rp.k=M;else if(a==="close")rp=null;
-  }
-  renderReplay();
-};
-document.addEventListener("keydown",function(e){
-  if(!rp||$("rpview").hidden)return;
-  var tag=(e.target.tagName||"").toLowerCase();if(tag==="input"||tag==="textarea"||tag==="select")return;
-  var M=rp.d.moves.length;
-  if(e.key==="ArrowLeft")rp.k=Math.max(0,rp.k-1);else if(e.key==="ArrowRight")rp.k=Math.min(M,rp.k+1);else return;
-  e.preventDefault();renderReplay();
-});
 
 var sweeping=false,sweepTimer=null;
 async function deleteRoom(c,r){
@@ -1528,7 +1503,7 @@ function renderOnline(){
     if(ph==="done"){
       var wn=esc(room.winnerName||room.names[room.winner]||"Someone");
       h+="<p><b>"+wn+" wins \u2014 "+(room.winner===room.landlord?"the landlord wins.":"the peasants win.")+"</b>"+(room.rated===false?" (casual, not rated)":"")+"</p>";
-      h+='<p class="hint">This table closes 5 minutes after the game ends unless you play again.</p><p><button data-act="review">Review this game</button></p>';
+      h+='<p class="hint">This table closes 5 minutes after the game ends unless you play again.</p>';
     }
     var open=ph==="lobby"||ph==="done";
     if(room.rated===false&&room.host===uid()&&open){
@@ -1606,7 +1581,7 @@ $("online").onclick=function(e){
   var a=t.dataset.act;
   if(a==="create")createRoom();
   else if(a==="pjoin")joinRoom(t.dataset.code);else if(a==="pwatch")watchRoom(t.dataset.code);
-  else if(a==="leave")leaveRoom();else if(a==="review")openReplay("online_"+code+"_"+room.gameNo);
+  else if(a==="leave")leaveRoom();
   else if(a==="share")shareLink();else if(a==="sit")joinRoom(code);else if(a==="start")deal().catch(function(e){omsg(e.message);});
   else if(a==="bid")bid(t.dataset.v==="true");else if(a==="play")play();else if(a==="lowest")selectLowestPlay();else if(a==="pass")pass();
   else if(a==="savecombo")saveCombo();else if(a==="playcombo")playCombo(t.dataset.cid);else if(a==="unsave")unsaveCombo(t.dataset.cid);
@@ -1655,7 +1630,6 @@ if(configured){
     if(u&&pendingCode&&!code){var pc=pendingCode;pendingCode=null;watch(pc);}
     if(u&&!sweepTimer){sweep();sweepTimer=setInterval(sweep,60000);}
     if(u)startLobby();
-    if(u)startReplays();
     if(!u)signInAnonymously(auth).catch(function(e){
       var c=String((e&&e.code)||""),why=/operation-not-allowed|admin-restricted/.test(c)?"Anonymous sign-in is switched off in Firebase.":/api-key-not-valid|invalid-api-key/.test(c)?"The API key is wrong or was not inserted.":/referer|blocked|forbidden|unauthorized-domain/.test(c+String(e&&e.message))?"The API key restrictions are blocking this website or this API.":"See the code below.";
       setStatus("Can\u2019t sign in to play online. "+why+" ("+(c||(e&&e.message)||"unknown error")+")",true);
@@ -1667,10 +1641,10 @@ if(configured){
     snap.forEach(function(d){var n=d.data().name;S.players.push(n);S.ids[n]=d.id;});
     refresh();setStatus("Live: everyone sees the same leaderboard.");
   },function(e){setStatus("Couldn\u2019t load players: "+e.message,true);});
-  onSnapshot(query(collection(db,"games"),orderBy("t")),function(snap){
-    S.games=snap.docs.map(function(d){var x=d.data({serverTimestamps:"estimate"});return{id:d.id,l:x.l,a:x.a,b:x.b,c:x.c||"",w:x.w,t:x.t&&x.t.toMillis?x.t.toMillis():null};});
+  onSnapshot(doc(db,"meta","ratings"),function(d){
+    Sum=d.exists()?d.data():{cfg:S.cfg,rows:{},recent:[],n:0};
     refresh();
-  },function(e){setStatus("Couldn\u2019t load games: "+e.message,true);});
+  },function(e){setStatus("Couldn\u2019t load ratings: "+e.message,true);});
 }else{
   setStatus("The database isn\u2019t connected yet. Follow the setup steps, then paste your Firebase details at the top of the script in this file.",true);
 }
