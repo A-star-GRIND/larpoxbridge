@@ -473,7 +473,7 @@ var watchers=[],presTimer=null,seen={};           // who has the table open with
    A bot occupies a seat like a real player but has no browser of its own: edit BOT_NAMES below
    to change the names handed out, and the host's own browser plays each bot's turns for it. */
 var BOT_PREFIX="bot:";
-var BOT_NAMES=["Ace","Luna","Fox","Pip","Remy","Sable","Juno","Nico","Wren","Zephyr","Milo","Indigo","Tala","Orin","Sunny","Blaze","Subway boy","Discount boy","Epstien","P Diddy","John Imperial","John Cambridge","Quandale dingle pringle the second"];
+var BOT_NAMES=["Ace","Luna","Fox","Pip","Remy","Sable","Juno","Nico","Wren","Zephyr","Milo","Indigo","Tala","Orin","Sunny","Blaze","Quantative Quandale dingle pringle who is also single the second","Subway boy","discount boy","P Diddy","Daddy Nabeel","Epstien"];
 /* Bot behaviour settings. Edit these numbers to change how often bots pass.
    BOT_TEAMMATE_PASS: chance (0 to 1) that a peasant bot lets a fellow peasant's play stand instead of beating it.
                       1 = always pass on a teammate (the old behaviour), 0 = never, so bots take the lead more often.
@@ -487,8 +487,8 @@ var BOT_BOMB_AT=7;
              plan their hand so they can go out in two plays, change how they lead when an opponent is nearly out,
              and spend bombs/rockets only when it matters. They still only look at their own hand and public
              information, never at anyone else's cards.
-   "crazy":  chaos. Bots say yes to being landlord every time, never pass by choice, bomb whenever they can,
-             lead random groups and move fast. */
+   "crazy":  the hardest. Hard's brain with the brakes off: bids on thinner hands, spends bombs and big cards
+             sooner and moves fast. Still never looks at anyone else's cards. */
 var BOT_LEVEL="normal";   // default; the host can change it per table in the lobby
 var BOT_LEVELS=[["normal","Normal"],["hard","Hard"],["crazy","Crazy (hardest)"]];
 function botLvl(){var l=room&&room.botLevel;return BOT_LEVELS.some(function(x){return x[0]===l;})?l:BOT_LEVEL;}
@@ -607,24 +607,6 @@ function smartLead(cards){
   for(i=0;i<vals.length;i++)if(by[vals[i]].length>=3&&vals[i]<=12)return by[vals[i]].slice(0,3);
   return[by[vals[0]][0]];
 }
-/* Crazy mode: bomb or rocket whenever one is held, otherwise beat anything that can be beaten (never pass
-   by choice), and when leading throw out a random group of one rank. */
-function crazyPick(cards,last){
-  var by={};cards.forEach(function(c){var v=cv(c);(by[v]=by[v]||[]).push(c);});
-  var bomb=null,v;
-  for(v=0;v<=12;v++)if(by[v]&&by[v].length>=4){bomb=by[v].slice(0,4);break;}
-  if(!bomb&&by[13]&&by[14])bomb=[by[13][0],by[14][0]];
-  if(last){
-    var raw=lowestPlay(cards,last);
-    if(bomb&&Math.random()<0.7){var cb2=classify(bomb,R());if(beats(classify(last.cards,R()),cb2))return bomb;}
-    return raw;
-  }
-  if(bomb&&Math.random()<0.3)return bomb;
-  var ks=Object.keys(by).filter(function(k){return +k<=12;});
-  if(!ks.length)return smartLead(cards);
-  var g=by[ks[Math.floor(Math.random()*ks.length)]];
-  return g.slice(0,1+Math.floor(Math.random()*Math.min(3,g.length)));
-}
 /* ---------- Hard difficulty ---------- */
 /* Values (0-14) of cards nobody has seen yet from this bot's point of view: everything except its own hand,
    the landlord's extra cards and every play so far. */
@@ -714,6 +696,24 @@ function hardFollow(i,cards,last){
   if(spendsHigh&&oppMin>=10&&room.counts[last.seat]>=10&&cards.length>6)return null;   // save 2s and jokers early on
   return raw;
 }
+/* Crazy (hardest): the Hard level's brain (card counting, going-out plans, keeping control) with the brakes off:
+   it spends bombs and big cards sooner, bids on thinner hands and moves fast. It still never looks at anyone's hand. */
+function crazyFollow(i,cards,last){
+  var raw=lowestPlay(cards,last);
+  if(!raw)return null;
+  if(raw.length===cards.length)return raw;
+  var cl=classify(raw,R()),big=(cl.t==="bomb"||cl.t==="rocket");
+  var oppMin=Math.min.apply(null,oppCounts(i));
+  if(teamOf(i)===teamOf(last.seat))return null;
+  if(big){
+    var bombs=0,by={};cards.forEach(function(c){var v=cv(c);by[v]=(by[v]||0)+1;});
+    Object.keys(by).forEach(function(v){if(by[v]===4)bombs++;});
+    return(room.counts[last.seat]<=8||oppMin<=6||cards.length<=10||bombs>=2||validCombo(without(cards,raw)))?raw:null;
+  }
+  var spendsHigh=raw.some(function(c){return cv(c)>=12;});
+  if(spendsHigh&&oppMin>=9&&room.counts[last.seat]>=9&&cards.length>8)return null;
+  return raw;
+}
 async function botBid(i){
   if(botBusy["b"+i])return;botBusy["b"+i]=true;
   try{
@@ -723,7 +723,7 @@ async function botBid(i){
     var rocket=!!(cnt[13]&&cnt[14]);
     var strong=cards.filter(function(c){return cv(c)>=11;}).length;      // aces, 2s, jokers
     var score=strong+bombs*3+(rocket?4:0);
-    var v=botLvl()==="crazy"||(botLvl()==="hard"?score>=4:(score>=5||Math.random()<0.3)),rr=rref();
+    var v=botLvl()==="crazy"?(score>=3||Math.random()<0.25):(botLvl()==="hard"?score>=4:(score>=5||Math.random()<0.3)),rr=rref();
     await runTransaction(db,async function(tx){
       var d=await tx.get(rr);if(!d.exists())return;
       var r=d.data();if(r.phase!=="bid"||!r.bids||r.bids[i]!==null)return;
@@ -739,7 +739,7 @@ async function botPlayTurn(i){
     var N=NP(),snap=await getDoc(href(room.seats[i])),cards=snap.exists()?snap.data().cards:[];
     var last=room.last&&room.last.seat!==i?room.last:null,pick=null;
     if(botLvl()==="crazy"){
-      pick=crazyPick(cards,last);
+      pick=last?crazyFollow(i,cards,last):hardLead(i,cards);
     }else if(botLvl()==="hard"){
       pick=last?hardFollow(i,cards,last):hardLead(i,cards);
     }else if(!last){
@@ -1532,6 +1532,7 @@ function renderOnline(){
     var open=ph==="lobby"||ph==="done";
     if(room.rated===false&&room.host===uid()&&open){
       var bots=[];for(i=0;i<N;i++)if(isBot(room.seats[i]))bots.push(i);
+      if(S.admin)h+='<p class="hint"><label style="display:inline;margin:0"><input type="checkbox" data-act="rigtoggle" style="width:auto"'+(RIG_ON?" checked":"")+'> Rig the deal (manager only, settings under Casual table tools)</label></p>';
       h+='<p class="hint">Bot difficulty <select data-act="botlvl" aria-label="Bot difficulty" style="width:auto">'+BOT_LEVELS.map(function(x){return'<option value="'+x[0]+'"'+(botLvl()===x[0]?" selected":"")+">"+x[1]+"</option>";}).join("")+"</select></p>";
       if(!full)h+='<p><button data-act="addbot">Add a bot</button></p>';
       if(bots.length)h+='<p class="hint">'+bots.map(function(i){return'<button class="link" data-act="rmbot" data-i="'+i+'">Remove '+esc(room.names[i])+"</button>";}).join(" \u00b7 ")+"</p>";
@@ -1595,6 +1596,7 @@ function renderOnline(){
 
 $("online").addEventListener("change",function(e){
   var t=e.target;
+  if(t&&t.dataset&&t.dataset.act==="rigtoggle"&&S.admin){$("rigOn").checked=t.checked;rigSave();return;}
   if(t&&t.dataset&&t.dataset.act==="botlvl"&&room&&room.host===uid()&&room.rated===false)updateDoc(rref(),{botLevel:t.value}).catch(function(er){omsg(er.message);});
 });
 $("online").onclick=function(e){
