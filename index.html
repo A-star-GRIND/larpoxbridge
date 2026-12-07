@@ -89,7 +89,9 @@ body.unlocked #lockForm{display:none}
 .fseat{position:absolute;transform:translate(-50%,-50%);background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 8px;font-size:clamp(10px,2.6vw,13px);line-height:1.25;text-align:center;white-space:nowrap;max-width:34vw;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .fseat b{display:block;overflow:hidden;text-overflow:ellipsis}
 .fseat.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent),0 2px 6px rgba(0,0,0,.3)}
-.fseat.me{border-width:2px}
+.turnarrow{text-align:center;font-size:30px;line-height:1;color:var(--accent);margin:-2px 0 6px;animation:arrowbounce .8s ease-in-out infinite alternate}
+.turnarrow span{display:block;font-size:13px;font-weight:600;color:var(--accent);margin-top:-2px}
+@keyframes arrowbounce{from{transform:translateY(0)}to{transform:translateY(6px)}}
 .fcenter{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:78%;max-width:300px;text-align:center;color:#eef3f0}
 .fcenter .hand{justify-content:center;margin:0 0 2px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding-top:0;-webkit-overflow-scrolling:touch}
 .fcenter .hand .card{min-width:26px;padding:5px 3px;font-size:12px}
@@ -178,6 +180,7 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
 
   <section class="full" id="online" aria-labelledby="h-online">
     <h2 id="h-online">Play online</h2>
+    <p class="hint">Three or four players per table. Every table is public: open tables are listed below, and anyone on the site can join or watch and chat. Rated tables count towards the leaderboard when your name matches a leaderboard player; casual tables never do.</p>
     <label for="oname">Your name</label><input type="text" id="oname" maxlength="24">
     <div id="olobby">
       <div class="row" style="margin-top:12px">
@@ -456,6 +459,97 @@ var CL=["3","4","5","6","7","8","9","10","J","Q","K","A","2"],SU=["\u2660","\u26
 var room=null,code=null,hand=[],sel={},unsubs=[],acted="";
 var specUnsub=null,specMap={};           // spectators: uid -> cards, read from the public "view" collection
 var watchers=[],presTimer=null,seen={};           // who has the table open without a seat
+
+/* ---------- Bots (casual tables only) ----------
+   A bot occupies a seat like a real player but has no browser of its own: edit BOT_NAMES below
+   to change the names handed out, and the host's own browser plays each bot's turns for it. */
+var BOT_PREFIX="bot:";
+var BOT_NAMES=["Ace","Luna","Fox","Pip","Remy","Sable","Juno","Nico","Wren","Zephyr","Milo","Indigo","Tala","Orin","Sunny","Blaze"];
+function isBot(u){return typeof u==="string"&&u.indexOf(BOT_PREFIX)===0;}
+function randBotName(taken){
+  var pool=BOT_NAMES.filter(function(n){return taken.indexOf(n)<0;});
+  var base=pool.length?pool[Math.floor(Math.random()*pool.length)]:BOT_NAMES[Math.floor(Math.random()*BOT_NAMES.length)];
+  return taken.indexOf(base)<0?base:base+"-"+Math.floor(10+Math.random()*90);
+}
+async function addBotNext(){
+  if(!room||room.rated!==false||room.host!==uid())return;
+  if(["lobby","done"].indexOf(room.phase)<0)return;
+  for(var i=0;i<NP();i++)if(!room.seats[i]){await addBot(i);return;}
+}
+async function addBot(i){
+  if(!room||room.rated!==false||room.host!==uid()||room.seats[i])return;
+  var id=BOT_PREFIX+Math.random().toString(36).slice(2,8),name=randBotName(room.names.filter(Boolean));
+  try{
+    await runTransaction(db,async function(tx){
+      var d=await tx.get(rref());if(!d.exists())return;
+      var r=d.data();if(r.rated!==false||r.seats[i])return;
+      var seats=r.seats.slice(),names=r.names.slice();seats[i]=id;names[i]=name;
+      tx.update(rref(),{seats:seats,names:names,deleteAt:null});
+    });
+  }catch(e){omsg(e.message);}
+}
+async function removeBot(i){
+  if(!room||!isBot(room.seats[i])||room.host!==uid())return;
+  try{
+    await runTransaction(db,async function(tx){
+      var d=await tx.get(rref());if(!d.exists())return;
+      var r=d.data();if(!isBot(r.seats[i]))return;
+      var seats=r.seats.slice(),names=r.names.slice();seats[i]="";names[i]="";
+      var rest=seats.filter(Boolean),up={seats:seats,names:names};
+      if(rest.length&&seats.indexOf(r.host)<0)up.host=rest[0];
+      tx.update(rref(),up);
+    });
+  }catch(e){}
+}
+var botBusy={},botBidKey="",botBidAt=0,botPlayKey="",botPlayAt=0;
+async function botBid(i){
+  if(botBusy["b"+i])return;botBusy["b"+i]=true;
+  try{
+    var snap=await getDoc(href(room.seats[i])),cards=snap.exists()?snap.data().cards:[];
+    var strong=cards.filter(function(c){return cv(c)>=11;}).length;      // aces, 2s, jokers
+    var v=strong>=4||Math.random()<0.35,rr=rref();
+    await runTransaction(db,async function(tx){
+      var d=await tx.get(rr);if(!d.exists())return;
+      var r=d.data();if(r.phase!=="bid"||!r.bids||r.bids[i]!==null)return;
+      var b=r.bids.slice();b[i]=v;
+      tx.update(rr,b.every(function(x){return x!==null;})?{bids:b,phase:"resolve"}:{bids:b});
+    });
+  }catch(e){}
+  botBusy["b"+i]=false;
+}
+async function botPlayTurn(i){
+  if(botBusy["p"+i])return;botBusy["p"+i]=true;
+  try{
+    var N=NP(),snap=await getDoc(href(room.seats[i])),cards=snap.exists()?snap.data().cards:[];
+    var last=room.last&&room.last.seat!==i?room.last:null,pick=lowestPlay(cards,last);
+    if(!pick){
+      var p=room.passes+1,mv=arrayUnion({i:(room.moves||[]).length,s:i,c:[]});
+      await updateDoc(rref(),p>=N-1?{last:null,passes:0,turn:room.last.seat,moves:mv}:{passes:p,turn:(i+1)%N,moves:mv});
+    }else{
+      var cl=classify(pick,R()),left=cards.filter(function(c){return pick.indexOf(c)<0;}),counts=room.counts.slice();counts[i]=left.length;
+      var isR=cl.t==="rocket",up={last:{seat:i,cards:pick,t:cl.t,n:cl.n,v:cl.v},shown:{seat:i,cards:pick,label:comboName(cl)},counts:counts,passes:isR?N-1:0,turn:isR?i:(i+1)%N};
+      up.moves=arrayUnion({i:(room.moves||[]).length,s:i,c:pick});
+      if(!left.length){up.phase="done";up.winner=i;up.winnerName=room.names[i];up.turn=-1;up.deleteAt=delAt();}
+      var b=writeBatch(db);
+      b.set(href(room.seats[i]),{cards:left});b.set(vref(room.seats[i]),{cards:left});b.update(rref(),up);
+      await b.commit();
+    }
+  }catch(e){}
+  botBusy["p"+i]=false;
+}
+function botTick(){
+  if(!room||!code||room.host!==uid()||room.rated!==false)return;   // bots only ever act on casual tables
+  var N=NP();
+  if(room.phase==="bid"&&room.bids){
+    var k=code+":"+room.gameNo+":bid";
+    if(k!==botBidKey){botBidKey=k;botBidAt=Date.now()+900+Math.random()*900;}
+    if(Date.now()>=botBidAt)for(var i=0;i<N;i++)if(isBot(room.seats[i])&&room.bids[i]===null)botBid(i);
+  }else if(room.phase==="play"){
+    var k2=tKey();
+    if(k2!==botPlayKey){botPlayKey=k2;botPlayAt=Date.now()+900+Math.random()*900;}
+    if(room.turn>=0&&isBot(room.seats[room.turn])&&Date.now()>=botPlayAt)botPlayTurn(room.turn);
+  }
+}
 function cb(i){return i%54;}
 function cv(i){var b=cb(i);return b>51?b-39:b>>2;}
 function clab(i){var b=cb(i);return b>51?(b==52?"Jkr":"JKR"):CL[b>>2]+SU[b&3];}
@@ -865,7 +959,7 @@ function checkAbsent(){
   var now=Date.now(),pm={},gone=[],who=[],obs={};
   watchers.forEach(function(x){pm[x.uid]=x;});
   room.seats.forEach(function(u,i){
-    if(!u||u===uid())return;
+    if(!u||u===uid()||isBot(u))return;   // bots have no browser of their own, so they never send a heartbeat
     var age=pm[u]?now-pm[u].at:now-watchStart;
     if(age>ABSENT_MS){gone.push(u);who.push(room.names[i]);obs[u]=pm[u]?pm[u].t:0;}
   });
@@ -986,6 +1080,7 @@ function tick(){
   var left=updateTimers();
   if(timed()&&left===0&&autoKey!==turnKey){autoKey=turnKey;autoAct();}
   checkAbsent();
+  botTick();
 }
 setInterval(tick,1000);
 
@@ -1144,10 +1239,11 @@ function renderOnline(){
   var sh=room.shown;
   h+='<div class="felt" style="--n:'+N+'">';
   for(i=0;i<N;i++){
+    if(i===s)continue;   // your own seat isn't shown as a card; the turn arrow below tells you when it's your turn
     var n=room.names[i],cn=n&&canon(n),p=seatPos(i,s,N);
     var bidStatus="",pending=false;
     if(ph==="bid"&&room.bids){pending=room.bids[i]===null;bidStatus=pending?"deciding\u2026":"ready \u2713";}
-    h+='<div class="fseat'+((room.turn===i||(ph==="bid"&&n&&pending))?" on":"")+(i===s?" me":"")+'" style="left:'+p.x.toFixed(1)+'%;top:'+p.y.toFixed(1)+'%">'+
+    h+='<div class="fseat'+((room.turn===i||(ph==="bid"&&n&&pending))?" on":"")+'" style="left:'+p.x.toFixed(1)+'%;top:'+p.y.toFixed(1)+'%">'+
        '<b>'+(n?esc(n):"Empty seat")+"</b>"+'<span class="tm" data-s="'+i+'"></span>'+(cn&&T[cn]&&room.rated!==false?' <span class="hint" style="margin:0">'+Math.round(T[cn].r)+"</span>":"")+"<br>"+
        (room.landlord===i&&(ph==="play"||ph==="done")?'<span class="tag l">Landlord</span> ':"")+(ph==="play"||ph==="done"?room.counts[i]+" cards":"")+bidStatus+"</div>";
   }
@@ -1161,6 +1257,11 @@ function renderOnline(){
     h+='<p class="hint">\u21bb '+turnOrderText(N,s)+"</p>";
   }
   h+="</div></div>";
+
+  if(s>=0){
+    var myPending=ph==="bid"&&room.bids&&room.names[s]&&room.bids[s]===null;
+    if(room.turn===s||myPending)h+='<p class="turnarrow" aria-hidden="true">▼<span>Your turn</span></p>';
+  }
 
   var now=Date.now(),dup={},wl=watchers.filter(function(x){
     if(room.seats.indexOf(x.uid)>=0||now-x.at>PRESENCE_MS||dup[x.uid])return false;
@@ -1176,6 +1277,11 @@ function renderOnline(){
       h+='<p class="hint">This table closes 5 minutes after the game ends unless you play again.</p><p><button data-act="review">Review this game</button></p>';
     }
     var open=ph==="lobby"||ph==="done";
+    if(room.rated===false&&room.host===uid()&&open){
+      var bots=[];for(i=0;i<N;i++)if(isBot(room.seats[i]))bots.push(i);
+      if(!full)h+='<p><button data-act="addbot">Add a bot</button></p>';
+      if(bots.length)h+='<p class="hint">'+bots.map(function(i){return'<button class="link" data-act="rmbot" data-i="'+i+'">Remove '+esc(room.names[i])+"</button>";}).join(" \u00b7 ")+"</p>";
+    }
     h+=room.host===uid()?(full?'<button class="primary" data-act="start">'+(ph==="done"?"Play again":"Deal")+"</button>":"<p>Waiting for "+(N-room.seats.filter(Boolean).length)+" more player(s)\u2026</p>"):(s<0?((full||!open)?"<p>You\u2019re watching this table.</p>":'<p>You\u2019re watching. <button data-act="sit">Take a seat</button></p>'):"<p>Waiting for the host to deal\u2026</p>");
   }else if(ph==="bid"||ph==="resolve"){
     if(ph==="bid"&&s>=0&&room.bids&&room.bids[s]===null){
@@ -1243,6 +1349,7 @@ $("online").onclick=function(e){
   else if(a==="share")shareLink();else if(a==="sit")joinRoom(code);else if(a==="start")deal().catch(function(e){omsg(e.message);});
   else if(a==="bid")bid(t.dataset.v==="true");else if(a==="play")play();else if(a==="lowest")selectLowestPlay();else if(a==="pass")pass();
   else if(a==="savecombo")saveCombo();else if(a==="playcombo")playCombo(t.dataset.cid);else if(a==="unsave")unsaveCombo(t.dataset.cid);
+  else if(a==="addbot")addBotNext();else if(a==="rmbot")removeBot(+t.dataset.i);
 };
 
 function shareLink(){
