@@ -136,6 +136,27 @@ Note: `curl`-style User-Agents are deliberately filtered as bots by the Worker, 
 | Discord rejects the embed | Unlikely (fields are trimmed below Discord's 25-field / 6,000-char limits), but check Worker logs for `Discord webhook returned HTTP …`. |
 | Duplicate alerts on refresh | sessionStorage was cleared or the URL path changed (trailing slash counts as a different path). |
 
+## Allowed IPs (soft site-access gate)
+
+This is a **client-side deterrent**, not real access control: the Worker returns `{"blocked":true}` for an IP that isn't on the list, and the page covers itself with an "Access restricted" notice. It can be bypassed by disabling JavaScript. A genuine block requires Cloudflare in front of the site (see the earlier custom-domain discussion).
+
+Setup (already done in this repo):
+
+1. `wrangler.toml` binds a KV namespace `ALLOWLIST` that stores the list under the key `ips`.
+2. The manager API token is a Cloudflare secret:
+   ```bash
+   wrangler secret put ADMIN_TOKEN
+   ```
+3. Sign in as the manager on the site, open **Allowed IPs (site access)**, paste that token, and add/remove IPs or IPv4 ranges (e.g. `90.220.149.0/24`). The token is kept in `sessionStorage` for that tab only and is never written to the repo.
+
+An **empty list means everyone is allowed** — the gate only activates once you add the first entry. If you lock yourself out, restore access from the CLI:
+
+```bash
+wrangler kv key put --binding=ALLOWLIST ips '["your.ip.here"]'
+```
+
+The gate check runs on every page load, but only the first load per path per tab posts to Discord (`notify:false` on refreshes).
+
 ## Whitelisted IPs (no Discord alert)
 
 Add addresses you don't want to log to a Cloudflare secret named `IGNORED_IPS`:

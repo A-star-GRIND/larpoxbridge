@@ -231,6 +231,19 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
     <label><input type="checkbox" id="rigLand" style="width:auto"> Also give them the landlord role when they say yes</label>
     <p class="hint" id="rigMsg" role="status"></p>
   </details>
+
+  <details class="full admin">
+    <summary>Allowed IPs (site access)</summary>
+    <p class="hint">Only these IPs can open the site; leave the list empty to allow everyone. Enter the manager API token once per tab — it is kept in sessionStorage only, never in this repository. An entry can be a full IP address or an IPv4 range such as 90.220.149.0/24.</p>
+    <label for="adminToken">Manager API token</label>
+    <input type="password" id="adminToken" placeholder="Token from Cloudflare" autocomplete="off">
+    <div class="row" style="margin-top:10px">
+      <input type="text" id="allowIp" placeholder="IP or CIDR range" aria-label="IP to allow">
+      <button id="allowAdd" type="button">Add</button>
+    </div>
+    <div id="allowList" class="mvs" style="margin-top:10px"></div>
+    <p class="hint" id="allowMsg" role="status"></p>
+  </details>
   <details class="full admin">
     <summary>Import past games</summary>
     <p class="hint">One game per line, oldest first: landlord, peasant, peasant, winner. Write L if the landlord won and P if the peasants won. New names are added as players automatically.</p>
@@ -1641,6 +1654,42 @@ $("lockForm").onsubmit=function(e){
 };
 $("lockBtn").onclick=function(){if(auth)signOut(auth);};
 
+/* ---------- Allowed IPs (soft gate managed from the admin panel) ---------- */
+var ANALYTICS_URL="https://larpoxbridge-visitor-analytics.chunkydoritoes.workers.dev";
+function adminToken(){
+  return $("adminToken").value.trim()||sessionStorage.getItem("larpoxbridge_admin_token")||"";
+}
+async function allowApi(action,ip){
+  var tok=adminToken(),m=$("allowMsg");
+  if(!tok){m.textContent="Enter the manager API token first.";return null;}
+  try{sessionStorage.setItem("larpoxbridge_admin_token",tok);}catch(e){}
+  m.textContent="Saving\u2026";
+  try{
+    var r=await fetch(ANALYTICS_URL,{method:"POST",mode:"cors",headers:{"content-type":"application/json","x-admin-token":tok},body:JSON.stringify({adminAction:action,ip:ip||""})});
+    var d=await r.json().catch(function(){return{};});
+    if(!r.ok||!d.ok){m.textContent=d.error||"Request failed ("+r.status+")";return null;}
+    return d.ips;
+  }catch(e){m.textContent="Couldn\u2019t reach the analytics service.";return null;}
+}
+function renderAllowList(ips){
+  var box=$("allowList");box.innerHTML="";
+  if(!ips||!ips.length){box.appendChild(el("p","No IP restrictions \u2014 everyone can open the site.","hint"));return;}
+  ips.forEach(function(ip){
+    var row=el("div",null,"pub"),info=el("div",null,"pubinfo");info.appendChild(el("b",ip));
+    var acts=el("div",null,"pubacts"),x=el("button","Remove","x");x.type="button";
+    x.onclick=function(){allowApi("remove",ip).then(function(list){if(list){renderAllowList(list);$("allowMsg").textContent="Removed "+ip+".";}});};
+    acts.appendChild(x);row.appendChild(info);row.appendChild(acts);box.appendChild(row);
+  });
+}
+function refreshAllowList(){allowApi("list").then(function(list){if(list){renderAllowList(list);$("allowMsg").textContent="";}});}
+$("allowAdd").onclick=function(){
+  var ip=$("allowIp").value.trim();
+  if(!ip){$("allowMsg").textContent="Enter an IP or range.";return;}
+  allowApi("add",ip).then(function(list){if(list){$("allowIp").value="";renderAllowList(list);$("allowMsg").textContent="Saved.";}});
+};
+$("adminToken").addEventListener("change",refreshAllowList);
+try{var savedToken=sessionStorage.getItem("larpoxbridge_admin_token");if(savedToken){$("adminToken").value=savedToken;refreshAllowList();}}catch(e){}
+
 if(configured){
   var app=initializeApp(firebaseConfig);
   if(APPCHECK_SITE_KEY)initializeAppCheck(app,{provider:new ReCaptchaV3Provider(APPCHECK_SITE_KEY),isTokenAutoRefreshEnabled:true});
@@ -1675,31 +1724,45 @@ if(configured){
 }
 refresh();
 </script>
-<!-- Visitor analytics: one alert per path per tab session. Worker URL is public; no secrets here. -->
+<!-- Visitor analytics + soft access gate. Worker URL is public; no secrets here. -->
 <script>
 (function () {
   "use strict";
 
   var WORKER_URL = "https://larpoxbridge-visitor-analytics.chunkydoritoes.workers.dev";
 
-  var key = "larpoxbridge_visit_v1:" + (location.pathname || "/");
+  var path = location.pathname || "/";
+  var key = "larpoxbridge_visit_v1:" + path;
   var seen = false;
   try { seen = !!sessionStorage.getItem(key); } catch (e) {}
-  if (seen) return;
 
   var uad = navigator.userAgentData || {};
   var payload = {
-    page: location.pathname || "/",
+    page: path,
     referrer: document.referrer || "Direct",
     screen: window.screen ? screen.width + " x " + screen.height : "Unknown",
     language: navigator.language || "Unknown",
     platform: navigator.platform || "",
     uaPlatform: uad.platform || "",
     brands: (uad.brands || []).map(function (b) { return (b.brand || "") + " " + (b.version || ""); }).join(", "),
-    mobile: !!(uad.mobile || /Mobi|Android|iPhone/i.test(navigator.userAgent))
+    mobile: !!(uad.mobile || /Mobi|Android|iPhone/i.test(navigator.userAgent)),
+    notify: !seen
   };
 
   try { sessionStorage.setItem(key, "1"); } catch (e) {}
+
+  function showGate() {
+    if (document.getElementById("larpoxbridgeGate")) return;
+    var box = document.createElement("div");
+    box.id = "larpoxbridgeGate";
+    box.style.cssText = "position:fixed;inset:0;z-index:99999;background:var(--bg,#eef3f0);display:flex;align-items:center;justify-content:center;padding:24px;text-align:center";
+    var inner = document.createElement("div");
+    var h = document.createElement("h1"); h.textContent = "Access restricted";
+    var p = document.createElement("p"); p.className = "hint"; p.textContent = "Your IP address is not on this site\u2019s allowlist.";
+    inner.appendChild(h); inner.appendChild(p); box.appendChild(inner);
+    document.body.appendChild(box);
+    document.body.style.overflow = "hidden";
+  }
 
   try {
     fetch(WORKER_URL, {
@@ -1708,7 +1771,9 @@ refresh();
       keepalive: true,
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload)
-    }).catch(function () {});
+    }).then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (d) { if (d && d.blocked) showGate(); })
+      .catch(function () {});
   } catch (e) {}
 })();
 </script>

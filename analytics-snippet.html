@@ -1,44 +1,46 @@
 <!--
-  Visitor analytics snippet for GitHub Pages.
-  1. Replace __WORKER_URL__ below with your deployed Worker URL.
-  2. Paste this whole block immediately before </body> in index.html
-     (and in any other HTML pages you want to track).
-  3. Commit and push to main.
-
-  Notes:
-  - Fires once per pathname per tab session (sessionStorage). Refreshing the
-    same page in the same tab won't send a second alert; opening a new tab or
-    visiting a different path will.
-  - Fire-and-forget: it never blocks rendering and fails silently if the
-    request is blocked by an ad-blocker, offline, or the Worker is down.
-  - The Worker reads the visitor's IP from Cloudflare; this script does NOT
-    collect or transmit an IP address itself.
+  Visitor analytics + soft access gate for GitHub Pages.
+  Paste this block immediately before </body> on any page that needs it.
+  The Worker URL is public; no secrets live here.
 -->
 <script>
 (function () {
   "use strict";
 
   var WORKER_URL = "https://larpoxbridge-visitor-analytics.chunkydoritoes.workers.dev";
-  if (!WORKER_URL || WORKER_URL.indexOf("__") === 0) return; // not configured yet
 
-  var key = "larpoxbridge_visit_v1:" + (location.pathname || "/");
+  var path = location.pathname || "/";
+  var key = "larpoxbridge_visit_v1:" + path;
   var seen = false;
   try { seen = !!sessionStorage.getItem(key); } catch (e) {}
-  if (seen) return;
 
   var uad = navigator.userAgentData || {};
   var payload = {
-    page: location.pathname || "/",
+    page: path,
     referrer: document.referrer || "Direct",
     screen: window.screen ? screen.width + " x " + screen.height : "Unknown",
     language: navigator.language || "Unknown",
     platform: navigator.platform || "",
     uaPlatform: uad.platform || "",
     brands: (uad.brands || []).map(function (b) { return (b.brand || "") + " " + (b.version || ""); }).join(", "),
-    mobile: !!(uad.mobile || /Mobi|Android|iPhone/i.test(navigator.userAgent))
+    mobile: !!(uad.mobile || /Mobi|Android|iPhone/i.test(navigator.userAgent)),
+    notify: !seen
   };
 
   try { sessionStorage.setItem(key, "1"); } catch (e) {}
+
+  function showGate() {
+    if (document.getElementById("larpoxbridgeGate")) return;
+    var box = document.createElement("div");
+    box.id = "larpoxbridgeGate";
+    box.style.cssText = "position:fixed;inset:0;z-index:99999;background:var(--bg,#eef3f0);display:flex;align-items:center;justify-content:center;padding:24px;text-align:center";
+    var inner = document.createElement("div");
+    var h = document.createElement("h1"); h.textContent = "Access restricted";
+    var p = document.createElement("p"); p.className = "hint"; p.textContent = "Your IP address is not on this site\u2019s allowlist.";
+    inner.appendChild(h); inner.appendChild(p); box.appendChild(inner);
+    document.body.appendChild(box);
+    document.body.style.overflow = "hidden";
+  }
 
   try {
     fetch(WORKER_URL, {
@@ -47,7 +49,9 @@
       keepalive: true,
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload)
-    }).catch(function () {});
+    }).then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (d) { if (d && d.blocked) showGate(); })
+      .catch(function () {});
   } catch (e) {}
 })();
 </script>
