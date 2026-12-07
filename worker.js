@@ -141,7 +141,7 @@ function corsHeaders(origin) {
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "content-type, x-admin-token",
+    "Access-Control-Allow-Headers": "content-type",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
   };
@@ -451,62 +451,8 @@ async function postWithTimeout(url, options, ms) {
   }
 }
 
-/* Admin API: the site's manager panel calls this to maintain the KV-backed
-   allowlist. The token is a Cloudflare secret and is only ever typed into the
-   panel by the manager (stored in sessionStorage, never in the repo). */
-async function handleAdmin(body, request, env, cors) {
-  const token = String(request.headers.get("X-Admin-Token") || "");
-  if (!env.ADMIN_TOKEN || token !== env.ADMIN_TOKEN) {
-    return json({ error: "Unauthorized" }, 401, cors);
-  }
-  let list = [];
-  try {
-    const stored = await env.ALLOWLIST.get("ips", "json");
-    if (Array.isArray(stored)) list = stored;
-  } catch (e) {}
-  list = list.map(function (x) { return String(x).toLowerCase(); });
-
-  const action = body.adminAction;
-  if (action === "list") return json({ ok: true, ips: list }, 200, cors);
-
-  if (action === "add" || action === "remove") {
-    const entry = String(body.ip || "").trim().toLowerCase();
-    if (!/^[0-9a-f:.]+(\/\d{1,3})?$/.test(entry)) {
-      return json({ error: "Enter a valid IP or IPv4 CIDR range" }, 400, cors);
-    }
-    if (action === "add") {
-      if (list.indexOf(entry) < 0) list.push(entry);
-    } else {
-      list = list.filter(function (x) { return x !== entry; });
-    }
-    try {
-      await env.ALLOWLIST.put("ips", JSON.stringify(list));
-    } catch (e) {
-      return json({ error: "Could not save the allowlist" }, 500, cors);
-    }
-    return json({ ok: true, ips: list }, 200, cors);
-  }
-  return json({ error: "Unknown action" }, 400, cors);
-}
-
 export default {
   async fetch(request, env) {
-    /* TEMPORARY diagnostic: open /?check=1 in a browser to see the exact IP
-       Cloudflare passes to the Worker and whether it passes the gate. */
-    if (request.method === "GET" && new URL(request.url).searchParams.get("check") === "1") {
-      const ip = String(request.headers.get("CF-Connecting-IP") || "").trim();
-      let list = [];
-      try {
-        const stored = await env.ALLOWLIST.get("ips", "json");
-        if (Array.isArray(stored)) list = stored;
-      } catch (e) {}
-      return json({
-        ip: ip,
-        gateActive: list.length > 0,
-        allowed: list.length ? isIgnored(ip, list.join(",")) : true,
-      }, 200, { "content-type": "application/json; charset=utf-8" });
-    }
-
     const origin = request.headers.get("Origin") || "";
     const allowed = isAllowedOrigin(origin, env);
     const cors = allowed ? corsHeaders(origin) : {};
@@ -539,30 +485,15 @@ export default {
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return json({ error: "Invalid payload" }, 400, cors);
     }
-    if (typeof body.adminAction === "string") {
-      return handleAdmin(body, request, env, cors);
-    }
-
     /* The IP is read from Cloudflare, never from the browser payload. */
     const ip = String(request.headers.get("CF-Connecting-IP") || "").trim();
     if (!/^[0-9a-fA-F:.]{2,45}$/.test(ip)) {
       return json({ error: "No valid client IP" }, 400, cors);
     }
-    /* Soft gate: once an allowlist exists, only listed IPs get the app.
-       A KV failure fails open so a Cloudflare hiccup can't lock everyone out. */
-    let allowList = [];
-    try {
-      const stored = await env.ALLOWLIST.get("ips", "json");
-      if (Array.isArray(stored)) allowList = stored;
-    } catch (e) {}
-    if (allowList.length && !isIgnored(ip, allowList.join(","))) {
-      return json({ ok: true, blocked: true, skipped: "not-allowed" }, 200, cors);
-    }
     if (isIgnored(ip, env.IGNORED_IPS)) {
       return json({ ok: true, skipped: "whitelisted" }, 200, cors);
     }
-    /* A tab that has already alerted still checks the gate, but pays no
-       API/Discord cost on refreshes. */
+    /* A tab that has already alerted skips API/Discord cost on refreshes. */
     if (body.notify === false) return json({ ok: true }, 200, cors);
 
     const ctx = {

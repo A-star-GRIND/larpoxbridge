@@ -7,8 +7,3 @@
 name = "larpoxbridge-visitor-analytics"
 main = "worker.js"
 compatibility_date = "2026-12-04"
-
-# Stores the IP allowlist managed from the site's admin panel.
-[[kv_namespaces]]
-binding = "ALLOWLIST"
-id = "04d13d87d11a42b2a18959c35cde0e9c"

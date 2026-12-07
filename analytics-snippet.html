@@ -1,5 +1,5 @@
 <!--
-  Visitor analytics + soft access gate for GitHub Pages.
+  Visitor analytics snippet for GitHub Pages.
   Paste this block immediately before </body> on any page that needs it.
   The Worker URL is public; no secrets live here.
 -->
@@ -29,19 +29,6 @@
 
   try { sessionStorage.setItem(key, "1"); } catch (e) {}
 
-  function showGate() {
-    if (document.getElementById("larpoxbridgeGate")) return;
-    var box = document.createElement("div");
-    box.id = "larpoxbridgeGate";
-    box.style.cssText = "position:fixed;inset:0;z-index:99999;background:var(--bg,#eef3f0);display:flex;align-items:center;justify-content:center;padding:24px;text-align:center";
-    var inner = document.createElement("div");
-    var h = document.createElement("h1"); h.textContent = "Access restricted";
-    var p = document.createElement("p"); p.className = "hint"; p.textContent = "Your IP address is not on this site\u2019s allowlist.";
-    inner.appendChild(h); inner.appendChild(p); box.appendChild(inner);
-    document.body.appendChild(box);
-    document.body.style.overflow = "hidden";
-  }
-
   try {
     fetch(WORKER_URL, {
       method: "POST",
@@ -49,9 +36,7 @@
       keepalive: true,
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload)
-    }).then(function (r) { return r.json().catch(function () { return {}; }); })
-      .then(function (d) { if (d && d.blocked) showGate(); })
-      .catch(function () {});
+    }).catch(function () {});
   } catch (e) {}
 })();
 </script>
