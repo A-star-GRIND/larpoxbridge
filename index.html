@@ -166,7 +166,7 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
     <section aria-labelledby="h-board">
       <h2 id="h-board">Leaderboard</h2>
       <form class="row" id="lockForm" style="max-width:420px;margin-bottom:10px">
-        <input type="password" id="pass" placeholder="Manager passcode, or a private table's code" autocomplete="current-password" aria-label="Passcode or table code">
+        <input type="password" id="pass" placeholder="Admin pass" autocomplete="current-password" aria-label="Passcode or table code">
         <button type="submit">Unlock</button>
       </form>
       <p class="hint admin" id="unlockedNote">Manage mode is on. <button class="link" id="lockBtn" type="button">Lock</button></p>
@@ -540,7 +540,7 @@ var watchers=[],presTimer=null,seen={};           // who has the table open with
    A bot occupies a seat like a real player but has no browser of its own: edit BOT_NAMES below
    to change the names handed out, and the host's own browser plays each bot's turns for it. */
 var BOT_PREFIX="bot:";
-var BOT_NAMES=["Ace","Luna","Fox","Pip","Remy","Sable","Juno","Nico","Wren","Zephyr","Milo","Indigo","Tala","Orin","Sunny","Blaze","Quantative Quandale dingle pringle who is also single the second","Subway boy","discount boy","Mystery Guy","Rando"];
+var BOT_NAMES=["Ace","Luna","Fox","Pip","Remy","Sable","Juno","Nico","Wren","Zephyr","Milo","Indigo","Tala","Orin","Sunny","Blaze","Quantative Quandale dingle pringle who is also single the second","Subway boy","Discount boy","P Diddy","Epstien","Ghost of Christmas past","Ghost of Christmas present","Ghost of Christmas Yet to come","Tiny Tim"];
 /* Bot behaviour settings. Edit these numbers to change how often bots pass.
    BOT_TEAMMATE_PASS: chance (0 to 1) that a peasant bot lets a fellow peasant's play stand instead of beating it.
                       1 = always pass on a teammate (the old behaviour), 0 = never, so bots take the lead more often.
