@@ -166,7 +166,7 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
     <section aria-labelledby="h-board">
       <h2 id="h-board">Leaderboard</h2>
       <form class="row" id="lockForm" style="max-width:420px;margin-bottom:10px">
-        <input type="password" id="pass" placeholder="Manager passcode (add players, record games, undo)" autocomplete="current-password" aria-label="Passcode">
+        <input type="password" id="pass" placeholder="Manager passcode, or a private table's code" autocomplete="current-password" aria-label="Passcode or table code">
         <button type="submit">Unlock</button>
       </form>
       <p class="hint admin" id="unlockedNote">Manage mode is on. <button class="link" id="lockBtn" type="button">Lock</button></p>
@@ -187,9 +187,13 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
         <select id="osize" aria-label="Number of players"><option value="3">3 players</option><option value="4">4 players (2 decks)</option></select>
         <select id="omode" aria-label="Game mode"><option value="1">Rated</option><option value="0">Casual (unrated)</option></select>
       </div>
+      <div class="row" style="margin-top:10px">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="oprivate" style="width:auto">Private (hidden from the list below; join with its code)</label>
+      </div>
       <div class="row" style="margin-top:10px"><button class="primary" data-act="create" style="margin:0">Create a table</button></div>
       <p class="hint" style="margin-top:16px"><b>Open tables</b></p>
       <div id="opublic"></div>
+      <p class="hint">Have a private table's code? Enter it in the manager passcode box on the Leaderboard above and press Unlock — it’ll take you straight there.</p>
     </div>
     <div id="otable" hidden></div>
     <div id="ochatbox" hidden style="margin-top:-2px">
@@ -536,7 +540,7 @@ var watchers=[],presTimer=null,seen={};           // who has the table open with
    A bot occupies a seat like a real player but has no browser of its own: edit BOT_NAMES below
    to change the names handed out, and the host's own browser plays each bot's turns for it. */
 var BOT_PREFIX="bot:";
-var BOT_NAMES=["Ace","Luna","Fox","Pip","Remy","Sable","Juno","Nico","Wren","Zephyr","Milo","Indigo","Tala","Orin","Sunny","Blaze","Quantative Quandale dingle pringle who is also single the second","Subway boy","discount boy","P Diddy","Epstien","John pork","Liverpool maid cafe"];
+var BOT_NAMES=["Ace","Luna","Fox","Pip","Remy","Sable","Juno","Nico","Wren","Zephyr","Milo","Indigo","Tala","Orin","Sunny","Blaze","Quantative Quandale dingle pringle who is also single the second","Subway boy","discount boy","Mystery Guy","Rando"];
 /* Bot behaviour settings. Edit these numbers to change how often bots pass.
    BOT_TEAMMATE_PASS: chance (0 to 1) that a peasant bot lets a fellow peasant's play stand instead of beating it.
                       1 = always pass on a teammate (the old behaviour), 0 = never, so bots take the lead more often.
@@ -700,7 +704,7 @@ function leadCandidates(cards){
   vals.forEach(function(v){
     var n=by[v].length;
     for(k=1;k<=Math.min(n,3);k++)if(k===1||v<=12)out.push(by[v].slice(0,k));
-    if(n>=4&&v<=12)out.push(by[v].slice(0,4));
+    if(n>=4&&v<=12){out.push(by[v].slice(0,4));if(n>4)out.push(by[v].slice(0,n));}   // offer both the minimal bomb and the whole stack as a bigger bomb
     if(n>=3&&v<=12){
       lone.forEach(function(s){if(s!==v)out.push(by[v].slice(0,3).concat(by[s][0]));});
       prs.forEach(function(q){if(q!==v)out.push(by[v].slice(0,3).concat(by[q]));});
@@ -770,7 +774,7 @@ function crazyFollow(i,cards,last){
   if(teamOf(i)===teamOf(last.seat))return null;
   if(big){
     var bombs=0,by={};cards.forEach(function(c){var v=cv(c);by[v]=(by[v]||0)+1;});
-    Object.keys(by).forEach(function(v){if(by[v]===4)bombs++;});
+    Object.keys(by).forEach(function(v){if(by[v]>=4)bombs++;});
     return(room.counts[last.seat]<=8||oppMin<=6||cards.length<=10||bombs>=2||validCombo(without(cards,raw)))?raw:null;
   }
   var spendsHigh=raw.some(function(c){return cv(c)>=12;});
@@ -782,8 +786,8 @@ async function botBid(i){
   try{
     var snap=await getDoc(href(room.seats[i])),cards=snap.exists()?snap.data().cards:[];
     var cnt={};cards.forEach(function(c){var v=cv(c);cnt[v]=(cnt[v]||0)+1;});
-    var bombs=Object.keys(cnt).filter(function(v){return cnt[v]===4;}).length;
-    var rocket=!!(cnt[13]&&cnt[14]);
+    var bombs=Object.keys(cnt).filter(function(v){return cnt[v]>=4;}).length;
+    var jkB=NP()===4?2:1,rocket=!!((cnt[13]||0)>=jkB&&(cnt[14]||0)>=jkB);
     var strong=cards.filter(function(c){return cv(c)>=11;}).length;      // aces, 2s, jokers
     var score=strong+bombs*3+(rocket?4:0);
     var v=botLvl()==="crazy"?(score>=3||Math.random()<0.25):(botLvl()==="hard"?score>=4:(score>=5||Math.random()<0.3)),rr=rref();
@@ -873,9 +877,9 @@ function classify(ids,r){
   function cnt(k){return ks.filter(function(v){return c[v]===k;});}
   function run(a){for(var i=1;i<a.length;i++)if(a[i]!==a[i-1]+1)return false;return a.length>0&&a[a.length-1]<=lim;}
   if(!n)return null;
-  if(n==2&&c[13]&&c[14])return{t:"rocket",n:2,v:99};
-  if(n==4&&c[13]===2&&c[14]===2)return{t:"rocket",n:4,v:100};
-  if(n==4&&ks.length==1)return{t:"bomb",n:4,v:vs[0]};
+  var jk=NP()===4?2:1;    // jokers of each kind in play: 2 per deck (4-player, 2 decks) or 1 (3-player, 1 deck)
+  if(n===jk*2&&c[13]===jk&&c[14]===jk)return{t:"rocket",n:n,v:100};
+  if(n>=4&&ks.length==1)return{t:"bomb",n:n,v:vs[0]};   // 4+ of the same rank; a longer bomb beats a shorter one, see beats()
   if(n<=3&&ks.length==1)return{t:"x",n:n,v:vs[0]};
   if(n==4&&cnt(3).length==1)return{t:"t1",n:4,v:cnt(3)[0]};
   if(n==5&&cnt(3).length==1&&cnt(2).length==1)return{t:"t2",n:5,v:cnt(3)[0]};
@@ -910,16 +914,17 @@ function beats(p,c){
   if(!p)return true;
   if(c.t==="rocket")return p.t!=="rocket"||c.v>p.v;
   if(p.t==="rocket")return false;
-  if(c.t==="bomb")return p.t!=="bomb"||c.v>p.v;
+  if(c.t==="bomb")return p.t!=="bomb"||c.n>p.n||(c.n===p.n&&c.v>p.v);
   if(p.t==="bomb")return false;
   return c.t===p.t&&c.n===p.n&&c.v>p.v;
 }
 function comboName(c){
   var t=c.t;
-  if(t==="rocket")return c.n===4?"Joker bomb":"Rocket";
+  if(t==="rocket")return c.n>=4?"Joker bomb":"Rocket";
   if(t==="x")return["","Single","Pair","Triple"][c.n];
   if(/^ap/.test(t))return"Airplane";
-  return({bomb:"Bomb",t1:"Triple + single",t2:"Triple + pair",st:"Straight",ps:"Pair straight",f2:"Four + two"})[t]||t;
+  if(t==="bomb")return c.n>4?"Bomb ×"+c.n:"Bomb";
+  return({t1:"Triple + single",t2:"Triple + pair",st:"Straight",ps:"Pair straight",f2:"Four + two"})[t]||t;
 }
 
 function lowestPlay(cards,lastPlay){
@@ -990,8 +995,21 @@ function lowestPlay(cards,lastPlay){
     if(cl&&allowed(cl,R())&&beats(last,cl))return cands[i];
   }
   if(last.t!=="rocket"){
-    if(R().bomb)for(i=0;i<vals.length;i++){v=vals[i];if(v<=12&&n(v)>=4&&(last.t!=="bomb"||v>last.v))return take(v,4);}
-    if(R().rocket&&n(13)&&n(14))return[by[13][0],by[14][0]];
+    if(R().bomb){
+      var needLen=last.t==="bomb"?last.n:4;
+      for(var L=needLen;L<=8;L++){
+        for(i=0;i<vals.length;i++){
+          v=vals[i];
+          if(v>12||n(v)<L)continue;
+          if(last.t==="bomb"&&L===needLen&&v<=last.v)continue;
+          return take(v,L);
+        }
+      }
+    }
+    if(R().rocket){
+      var jkN=NP()===4?2:1;
+      if(n(13)>=jkN&&n(14)>=jkN)return take(13,jkN).concat(take(14,jkN));
+    }
   }
   return null;
 }
@@ -1200,10 +1218,10 @@ function myName(){
 }
 async function createRoom(){
   var n=myName();if(!n)return;
-  var N=$("osize").value==="4"?4:3,rated=$("omode").value!=="0";
+  var N=$("osize").value==="4"?4:3,rated=$("omode").value!=="0",priv=!!$("oprivate").checked;
   var c="",A="ABCDEFGHJKLMNPQRSTUVWXYZ";for(var i=0;i<4;i++)c+=A[Math.floor(Math.random()*A.length)];
   var seats=fill(N,""),names=fill(N,"");seats[0]=uid();names[0]=n;
-  try{await setDoc(doc(db,"rooms",c),{host:uid(),seats:seats,names:names,size:N,rated:rated,phase:"lobby",gameNo:0,counts:fill(N,0),rules:HARD_RULES,deleteAt:null,t:serverTimestamp()});watch(c);omsg("");}
+  try{await setDoc(doc(db,"rooms",c),{host:uid(),seats:seats,names:names,size:N,rated:rated,private:priv,phase:"lobby",gameNo:0,counts:fill(N,0),rules:HARD_RULES,deleteAt:null,t:serverTimestamp()});watch(c);omsg(priv?"Private table created. Share its code — it won’t show up in the open tables list.":"");}
   catch(e){omsg(e.message);}
 }
 async function joinRoom(c){
@@ -1318,7 +1336,7 @@ function startLobby(){
 function renderPublic(){
   var box=$("opublic");if(!box)return;
   box.innerHTML="";
-  var rows=pubRooms.filter(function(r){return r.seats&&r.names&&r.seats.some(Boolean);});
+  var rows=pubRooms.filter(function(r){return r.seats&&r.names&&r.seats.some(Boolean)&&!r.private;});
   if(!rows.length){box.appendChild(el("p","No open tables yet. Create one above.","empty"));return;}
   rows.forEach(function(r){
     var names=r.names.filter(Boolean),open=r.seats.indexOf("")>=0&&(r.phase==="lobby"||r.phase==="done");
@@ -1458,9 +1476,14 @@ function renderOnline(){
   $("olobby").hidden=!!room;$("otable").hidden=!room;$("ochatbox").hidden=!room;
   if(!room){return;}
   pruneSaved();
+  /* Every redraw replaces #otable's whole innerHTML, including the scrollable hand strip
+     (.hand.fan). Without saving and restoring its scroll position, tapping a card you'd
+     scrolled to select — or just another player taking their turn — snaps the hand back
+     to the start, which is why selecting felt like it kept "flicking back". */
+  var fanBefore=document.querySelector("#otable .hand.fan"),fanScroll=fanBefore?fanBefore.scrollLeft:null;
 
   var N=NP(),s=seat(),ph=room.phase,h="",i;
-  h+='<p><b>Table '+esc(code)+'</b> '+(room.rated===false?'<span class="tag p">Casual</span>':'<span class="tag l">Rated</span>')+(N===4?' <span class="tag p">4 players, 2 decks</span>':"")+(room.seats.some(function(u){return isBot(u);})?' <span class="tag p">Bots: '+botLvlName()+'</span>':"")+' <button class="link" data-act="share">Copy link</button> <button class="link" data-act="leave">Leave</button>'+(S.admin?' <button class="link" data-act="admindel">Delete table</button>':"")+'</p>';
+  h+='<p><b>Table '+esc(code)+'</b> '+(room.rated===false?'<span class="tag p">Casual</span>':'<span class="tag l">Rated</span>')+(N===4?' <span class="tag p">4 players, 2 decks</span>':"")+(room.private?' <span class="tag p">Private</span>':"")+(room.seats.some(function(u){return isBot(u);})?' <span class="tag p">Bots: '+botLvlName()+'</span>':"")+' <button class="link" data-act="share">Copy link</button> <button class="link" data-act="leave">Leave</button>'+(S.admin?' <button class="link" data-act="admindel">Delete table</button>':"")+'</p>';
 
   if(room.rated!==false&&(ph==="bid"||ph==="play"))h+='<p class="hint">Rated: 30 seconds per turn. If time runs out, the lowest card is played when you lead, otherwise you pass.</p>';
   if(room.note&&(ph==="lobby"||ph==="bid"||ph==="resolve"))h+='<p class="hint"><b>'+esc(room.note)+"</b></p>";
@@ -1567,6 +1590,7 @@ function renderOnline(){
   }
 
   $("otable").innerHTML=h;
+  if(fanScroll!=null){var fanAfter=document.querySelector("#otable .hand.fan");if(fanAfter)fanAfter.scrollLeft=fanScroll;}
   updateTimers();
 }
 
@@ -1611,9 +1635,19 @@ try{$("oname").value=localStorage.getItem("ll-name")||"";}catch(e){}
 $("lockForm").onsubmit=function(e){
   e.preventDefault();
   if(!auth)return;
-  signInWithEmailAndPassword(auth,ADMIN_EMAIL,$("pass").value).then(function(){
+  var val=$("pass").value;
+  signInWithEmailAndPassword(auth,ADMIN_EMAIL,val).then(function(){
     $("pass").value="";
-  }).catch(function(){setStatus("That passcode didn\u2019t work.",true);});
+  }).catch(function(){
+    var c=val.trim().toUpperCase();
+    if(/^[A-Z]{4}$/.test(c)){
+      $("pass").value="";setStatus("");
+      var sec=document.getElementById("online");if(sec)sec.scrollIntoView({behavior:"smooth",block:"start"});
+      joinRoom(c);
+    }else{
+      setStatus("That passcode didn\u2019t work.",true);
+    }
+  });
 };
 $("lockBtn").onclick=function(){if(auth)signOut(auth);};
 
