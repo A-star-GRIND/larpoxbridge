@@ -180,7 +180,6 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
 
   <section class="full" id="online" aria-labelledby="h-online">
     <h2 id="h-online">Play online</h2>
-    <p class="hint">Three or four players per table. Every table is public: open tables are listed below, and anyone on the site can join or watch and chat. Rated tables count towards the leaderboard when your name matches a leaderboard player; casual tables never do.</p>
     <label for="oname">Your name</label><input type="text" id="oname" maxlength="24">
     <div id="olobby">
       <div class="row" style="margin-top:12px">
@@ -193,7 +192,6 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
       <div class="row" style="margin-top:10px"><button class="primary" data-act="create" style="margin:0">Create a table</button></div>
       <p class="hint" style="margin-top:16px"><b>Open tables</b></p>
       <div id="opublic"></div>
-      <p class="hint">Have a private table's code? Enter it in the manager passcode box on the Leaderboard above and press Unlock — it’ll take you straight there.</p>
     </div>
     <div id="otable" hidden></div>
     <div id="ochatbox" hidden style="margin-top:-2px">
@@ -264,7 +262,7 @@ const MAX_AGE_MS=12*3600*1000;   // safety net: any table older than this is del
 const PRESENCE_MS=75*1000;       // a watcher counts as present for this long after their last heartbeat
 
 /* offset4 is the landlord offset for 4-player games (1 landlord against 3 peasants) */
-const DEF={start:500,scale:400,offset:0,offset4:0,kNew:40,kMid:24,kEst:16,prov:20,est:100};
+const DEF={start:500,scale:400,offset:0,offset4:0,kNew:40,kMid:24,kEst:20,prov:20,est:100};
 const configured=!/^(PASTE|__)/.test(firebaseConfig.apiKey);   // placeholder = not connected (e.g. opened without the build step)
 let db=null,auth=null;
 const S={admin:false,players:[],ids:{},cfg:Object.assign({},DEF)};
