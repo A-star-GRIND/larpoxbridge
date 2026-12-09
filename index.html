@@ -166,7 +166,7 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
     <section aria-labelledby="h-board">
       <h2 id="h-board">Leaderboard</h2>
       <form class="row" id="lockForm" style="max-width:420px;margin-bottom:10px">
-        <input type="password" id="pass" placeholder="Admin pass" autocomplete="current-password" aria-label="Passcode or table code">
+        <input type="password" id="pass" placeholder="Admin pass" autocomplete="current-password" aria-label="Passcode">
         <button type="submit">Unlock</button>
       </form>
       <p class="hint admin" id="unlockedNote">Manage mode is on. <button class="link" id="lockBtn" type="button">Lock</button></p>
@@ -187,7 +187,7 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
         <select id="omode" aria-label="Game mode"><option value="1">Rated</option><option value="0">Casual (unrated)</option></select>
       </div>
       <div class="row" style="margin-top:10px">
-        <label style="display:inline-flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="oprivate" style="width:auto">Private</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="oprivate" style="width:auto">Private (hidden from the list below; join with its code)</label>
       </div>
       <div class="row" style="margin-top:10px"><button class="primary" data-act="create" style="margin:0">Create a table</button></div>
       <p class="hint" style="margin-top:16px"><b>Open tables</b></p>
@@ -262,7 +262,7 @@ const MAX_AGE_MS=12*3600*1000;   // safety net: any table older than this is del
 const PRESENCE_MS=75*1000;       // a watcher counts as present for this long after their last heartbeat
 
 /* offset4 is the landlord offset for 4-player games (1 landlord against 3 peasants) */
-const DEF={start:500,scale:400,offset:0,offset4:0,kNew:40,kMid:24,kEst:20,prov:20,est:100};
+const DEF={start:500,scale:400,offset:0,offset4:0,kNew:40,kMid:24,kEst:16,prov:20,est:100};
 const configured=!/^(PASTE|__)/.test(firebaseConfig.apiKey);   // placeholder = not connected (e.g. opened without the build step)
 let db=null,auth=null;
 const S={admin:false,players:[],ids:{},cfg:Object.assign({},DEF)};
@@ -538,8 +538,7 @@ var watchers=[],presTimer=null,seen={};           // who has the table open with
    A bot occupies a seat like a real player but has no browser of its own: edit BOT_NAMES below
    to change the names handed out, and the host's own browser plays each bot's turns for it. */
 var BOT_PREFIX="bot:";
-var BOT_NAMES=["Ace","Luna","Fox","Pip","Remy","Sable","Juno","Nico","Wren","Zephyr","Milo","Indigo","Tala","Orin","Sunny","Blaze","Quantative Quandale dingle pringle who is also single the second","Subway boy","Discount boy","P Diddy","Epstien","Ghost of Christmas past","Ghost of Christmas present","Ghost of Christmas Yet to come","Tiny Tim","Skibidi Sigma number 7"];
-/* Bot behaviour settings. Edit these numbers to change how often bots pass.
+var BOT_NAMES=["Pip","Remy","Sable","Juno","Quantative Quandale dingle pringle who is also single the second","Subway boy","Discount boy","P Diddy","Epstien","Ghost of Christmas past","Ghost of Christmas present","Ghost of Christmas Yet to come","Tiny Tim","Skibidi Sigma number 7"];
    BOT_TEAMMATE_PASS: chance (0 to 1) that a peasant bot lets a fellow peasant's play stand instead of beating it.
                       1 = always pass on a teammate (the old behaviour), 0 = never, so bots take the lead more often.
    BOT_BOMB_AT:       a bot will use a bomb or rocket to stop an opponent who has this many cards or fewer left.
@@ -793,7 +792,7 @@ async function botBid(i){
       var d=await tx.get(rr);if(!d.exists())return;
       var r=d.data();if(r.phase!=="bid"||!r.bids||r.bids[i]!==null)return;
       var b=r.bids.slice();b[i]=v;
-      tx.update(rr,b.every(function(x){return x!==null;})?{bids:b,phase:"resolve"}:{bids:b});
+      tx.update(rr,act(b.every(function(x){return x!==null;})?{bids:b,phase:"resolve"}:{bids:b}));
     });
   }catch(e){}
   botBusy["b"+i]=false;
@@ -821,14 +820,14 @@ async function botPlayTurn(i){
     }
     if(!pick){
       var p=room.passes+1,mv=arrayUnion({i:(room.moves||[]).length,s:i,c:[]});
-      await updateDoc(rref(),p>=N-1?{last:null,passes:0,turn:room.last.seat,moves:mv}:{passes:p,turn:(i+1)%N,moves:mv});
+      await updateDoc(rref(),act(p>=N-1?{last:null,passes:0,turn:room.last.seat,moves:mv}:{passes:p,turn:(i+1)%N,moves:mv}));
     }else{
       var cl2=classify(pick,R()),left=cards.filter(function(c){return pick.indexOf(c)<0;}),counts=room.counts.slice();counts[i]=left.length;
       var isR=cl2.t==="rocket",up={last:{seat:i,cards:pick,t:cl2.t,n:cl2.n,v:cl2.v},shown:{seat:i,cards:pick,label:comboName(cl2)},counts:counts,passes:isR?N-1:0,turn:isR?i:(i+1)%N};
       up.moves=arrayUnion({i:(room.moves||[]).length,s:i,c:pick});
       if(!left.length){up.phase="done";up.winner=i;up.winnerName=room.names[i];up.turn=-1;up.deleteAt=delAt();}
       var b=writeBatch(db);
-      b.set(href(room.seats[i]),{cards:left});b.set(vref(room.seats[i]),{cards:left});b.update(rref(),up);
+      b.set(href(room.seats[i]),{cards:left});b.set(vref(room.seats[i]),{cards:left});b.update(rref(),act(up));
       await b.commit();
     }
   }catch(e){}
@@ -862,6 +861,11 @@ function delAt(){return new Date(Date.now()+DEL_MS);}
 function omsg(t){$("omsg").textContent=t||"";}
 function canon(n){return S.players.filter(function(p){return p.toLowerCase()===String(n).toLowerCase();})[0];}
 function fill(n,v){var a=[];for(var i=0;i<n;i++)a.push(v);return a;}
+/* Stamps a room-doc update with the time of a real game action (dealt, bid, played, passed).
+   checkStall() below uses this — separate from presence heartbeats — to catch a table where
+   everyone's still connected but nobody is actually moving the game forward (e.g. someone
+   stalling a casual table on purpose, where the rated-only turn timer never kicks in). */
+function act(o){o.activityAt=serverTimestamp();return o;}
 
 const HARD_RULES={single:true,pair:true,triple:true,t1:true,t2:true,st:true,ps:true,ap:true,apw1:true,apw2:true,f2s:true,f2p:true,bomb:true,rocket:true,twos:true,stMin:5,psMin:3};
 function R(){return HARD_RULES;}
@@ -1098,7 +1102,7 @@ async function deal(again){
     b.set(vref(room.seats[i]),{cards:cs});
   }
   b.set(href("kitty"),{cards:d.slice(N*per)});
-  b.update(rref(),{phase:"bid",moves:[],bids:fill(N,null),counts:fill(N,per),last:null,shown:null,passes:0,landlord:-1,kitty:[],winner:-1,winnerName:"",turn:-1,gameNo:room.gameNo+1,deleteAt:null,note:again?"Nobody wanted to be landlord, so the cards were reshuffled.":""});
+  b.update(rref(),act({phase:"bid",moves:[],bids:fill(N,null),counts:fill(N,per),last:null,shown:null,passes:0,landlord:-1,kitty:[],winner:-1,winnerName:"",turn:-1,gameNo:room.gameNo+1,deleteAt:null,note:again?"Nobody wanted to be landlord, so the cards were reshuffled.":""}));
   await b.commit();
 }
 
@@ -1113,7 +1117,7 @@ async function resolve(){
   var b=writeBatch(db);
   b.set(href(ld),{cards:cards});
   b.set(vref(ld),{cards:cards});
-  b.update(rref(),{phase:"play",landlord:hs,hs:hs,kitty:k,turn:hs,counts:counts,last:null,shown:null,passes:0,note:""});
+  b.update(rref(),act({phase:"play",landlord:hs,hs:hs,kitty:k,turn:hs,counts:counts,last:null,shown:null,passes:0,note:""}));
   await b.commit();
 }
 
@@ -1134,7 +1138,7 @@ function bid(v){
     var b=r.bids.slice();
     if(b[s]!==null)return;
     b[s]=v;
-    tx.update(rr,b.every(function(x){return x!==null;})?{bids:b,phase:"resolve"}:{bids:b});
+    tx.update(rr,act(b.every(function(x){return x!==null;})?{bids:b,phase:"resolve"}:{bids:b}));
   }).catch(function(e){omsg(e.message);});
 }
 
@@ -1158,7 +1162,7 @@ function doPlay(ids){
   var b=writeBatch(db);
   b.set(href(uid()),{cards:left});
   b.set(vref(uid()),{cards:left});
-  b.update(rref(),up);
+  b.update(rref(),act(up));
   b.commit().catch(function(e){
     omsg("Couldn\u2019t play that: "+e.message);
     renderOnline();
@@ -1205,7 +1209,7 @@ function selectLowestPlay(){
 
 function pass(){
   var N=NP(),s=seat(),p=room.passes+1,mv=arrayUnion({i:(room.moves||[]).length,s:s,c:[]});
-  updateDoc(rref(),p>=N-1?{last:null,passes:0,turn:room.last.seat,moves:mv}:{passes:p,turn:(s+1)%N,moves:mv}).catch(function(e){omsg(e.message);});
+  updateDoc(rref(),act(p>=N-1?{last:null,passes:0,turn:room.last.seat,moves:mv}:{passes:p,turn:(s+1)%N,moves:mv})).catch(function(e){omsg(e.message);});
 }
 function myName(){
   var n=$("oname").value.trim();
@@ -1282,6 +1286,22 @@ function checkAbsent(){
   resetting=true;
   resetGame(code,who.join(", ")+" disconnected, so the game was reset. No ratings changed.",gone,obs).then(function(){setTimeout(function(){resetting=false;},10000);});
 }
+/* Catches a table where everyone's still connected (so checkAbsent() above never fires) but no
+   one has actually bid, played or passed in a while — e.g. someone deliberately sitting on a
+   casual table, where the 30s per-turn auto-play only applies to rated tables. Resets the table
+   back to its lobby (seats kept, nothing deleted) rather than kicking anyone out. */
+var STALL_MS=5*60*1000;
+function checkStall(){
+  if(!room||!code||seat()<0||resetting||document.hidden)return;
+  if(["bid","resolve","play"].indexOf(room.phase)<0)return;
+  var at=room.activityAt&&room.activityAt.toMillis?room.activityAt.toMillis():null;
+  if(!at||Date.now()-at<STALL_MS)return;
+  var alive=room.seats.filter(function(u){return u&&!isBot(u);});
+  var judge=alive.indexOf(room.host)>=0?room.host:alive[0];
+  if(judge!==uid())return;
+  resetting=true;
+  resetGame(code,"No one played for 5 minutes, so the game was reset. No ratings changed.",[]).then(function(){setTimeout(function(){resetting=false;},10000);});
+}
 
 async function leaveRoom(){
   var c=code,me=uid(),wasSeated=seat()>=0,mid=!!room&&["bid","resolve","play"].indexOf(room.phase)>=0,myN=wasSeated?room.names[seat()]:"";
@@ -1291,7 +1311,7 @@ async function leaveRoom(){
   if(c&&me)deleteDoc(doc(db,"rooms",c,"presence",me)).catch(function(){});
   room=null;code=null;hand=[];saved=[];$("olog").innerHTML="";
   history.replaceState(null,"",location.pathname+location.search);
-  renderOnline();omsg("");
+  renderOnline();omsg("");refreshPublic();
   if(!c||!me||!wasSeated)return;
   if(mid){
     await resetGame(c,myN+" left, so the game was reset. No ratings changed.",[me]);
@@ -1318,18 +1338,32 @@ async function leaveRoom(){
   }catch(e){}
 }
 
-var pubRooms=[],lobbyUnsub=null;
+/* The open-tables list used to be a live onSnapshot listener running the instant anyone loaded
+   the page, for as long as they had it open — every change to any of up to 50 room docs meant
+   a fresh read for every single visitor, all the time. That's now almost certainly the single
+   biggest ongoing Firestore read cost in the app. Instead we poll with plain getDocs() on a
+   timer, and skip the poll entirely whenever we're actually seated at a table (the list is
+   hidden then anyway, see renderOnline()'s "$('olobby').hidden=!!room;"). */
+var pubRooms=[],lobbyTimer=null,lobbyBusy=false;
+var LOBBY_POLL_MS=20000;
 function tmOf(r){return r.t&&r.t.toMillis?r.t.toMillis():Date.now();}
-function startLobby(){
-  if(lobbyUnsub||!db)return;
-  var box=$("opublic");if(box&&!pubRooms.length)box.textContent="Loading tables…";
-  lobbyUnsub=onSnapshot(query(collection(db,"rooms"),limit(50)),function(snap){
+async function refreshPublic(){
+  if(!db||lobbyBusy)return;
+  lobbyBusy=true;
+  try{
+    var snap=await getDocs(query(collection(db,"rooms"),limit(50)));
     pubRooms=snap.docs.map(function(d){return Object.assign({code:d.id},d.data());}).sort(function(a,b){return tmOf(b)-tmOf(a);});
     renderPublic();
-  },function(e){
+  }catch(e){
     var b=$("opublic");if(b)b.textContent="Can’t load tables: "+e.message;
-    lobbyUnsub=null;setTimeout(startLobby,5000);
-  });
+  }
+  lobbyBusy=false;
+}
+function startLobby(){
+  if(lobbyTimer||!db)return;
+  var box=$("opublic");if(box&&!pubRooms.length)box.textContent="Loading tables…";
+  refreshPublic();
+  lobbyTimer=setInterval(function(){if(!room)refreshPublic();},LOBBY_POLL_MS);
 }
 function renderPublic(){
   var box=$("opublic");if(!box)return;
@@ -1363,8 +1397,8 @@ async function adminDelete(c){
       if(presTimer){clearInterval(presTimer);presTimer=null;}
       room=null;code=null;hand=[];saved=[];$("olog").innerHTML="";
       history.replaceState(null,"",location.pathname+location.search);
-      renderOnline();
-    }
+      renderOnline();refreshPublic();
+    }else refreshPublic();
     omsg("Table "+c+" deleted.");
   }catch(e){omsg("Couldn\u2019t delete the table: "+e.message);}
 }
@@ -1411,6 +1445,7 @@ function tick(){
   var left=updateTimers();
   if(timed()&&left===0&&autoKey!==turnKey){autoKey=turnKey;autoAct();}
   checkAbsent();
+  checkStall();
   botTick();
 }
 setInterval(tick,1000);
@@ -1481,7 +1516,8 @@ function renderOnline(){
   var fanBefore=document.querySelector("#otable .hand.fan"),fanScroll=fanBefore?fanBefore.scrollLeft:null;
 
   var N=NP(),s=seat(),ph=room.phase,h="",i;
-  h+='<p><b>Table '+esc(code)+'</b> '+(room.rated===false?'<span class="tag p">Casual</span>':'<span class="tag l">Rated</span>')+(N===4?' <span class="tag p">4 players, 2 decks</span>':"")+(room.private?' <span class="tag p">Private</span>':"")+(room.seats.some(function(u){return isBot(u);})?' <span class="tag p">Bots: '+botLvlName()+'</span>':"")+' <button class="link" data-act="share">Copy link</button> <button class="link" data-act="leave">Leave</button>'+(S.admin?' <button class="link" data-act="admindel">Delete table</button>':"")+'</p>';
+  var isHost=room.host===uid();
+  h+='<p><b>Table '+esc(code)+'</b> '+(room.rated===false?'<span class="tag p">Casual</span>':'<span class="tag l">Rated</span>')+(N===4?' <span class="tag p">4 players, 2 decks</span>':"")+(room.private&&!isHost?' <span class="tag p">Private</span>':"")+(room.seats.some(function(u){return isBot(u);})?' <span class="tag p">Bots: '+botLvlName()+'</span>':"")+' <button class="link" data-act="share">Copy link</button>'+(isHost?' <button class="link" data-act="togglepriv">'+(room.private?"Make public":"Make private — hide from list")+"</button>":"")+' <button class="link" data-act="leave">Leave</button>'+(S.admin?' <button class="link" data-act="admindel">Delete table</button>':"")+'</p>';
 
   if(room.rated!==false&&(ph==="bid"||ph==="play"))h+='<p class="hint">Rated: 30 seconds per turn. If time runs out, the lowest card is played when you lead, otherwise you pass.</p>';
   if(room.note&&(ph==="lobby"||ph==="bid"||ph==="resolve"))h+='<p class="hint"><b>'+esc(room.note)+"</b></p>";
@@ -1608,11 +1644,20 @@ $("online").onclick=function(e){
   else if(a==="bid")bid(t.dataset.v==="true");else if(a==="play")play();else if(a==="lowest")selectLowestPlay();else if(a==="pass")pass();
   else if(a==="savecombo")saveCombo();else if(a==="playcombo")playCombo(t.dataset.cid);else if(a==="unsave")unsaveCombo(t.dataset.cid);
   else if(a==="pdel")adminDelete(t.dataset.code);else if(a==="admindel")adminDelete(code);else if(a==="addbot")addBotNext();else if(a==="rmbot")removeBot(+t.dataset.i);
+  else if(a==="togglepriv")togglePrivate();
 };
 
 function shareLink(){
   var u=location.href.split("#")[0]+"#"+code;
   try{navigator.clipboard.writeText(u).then(function(){omsg("Link copied. Anyone with it can watch this table.");},function(){omsg(u);});}catch(e){omsg(u);}
+}
+/* Host-only: flips a table private/public at any time, including mid-game — lets the host hide
+   a table from the open list the moment it looks like it's being targeted, without having to
+   recreate it. Existing seats/game state are untouched; this only changes list visibility. */
+function togglePrivate(){
+  if(!room||!code||room.host!==uid())return;
+  var next=!room.private;
+  updateDoc(rref(),{private:next}).then(function(){omsg(next?"Table hidden from the open list.":"Table is public again.");}).catch(function(e){omsg(e.message);});
 }
 
 $("ochatForm").onsubmit=function(e){
