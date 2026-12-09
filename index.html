@@ -66,6 +66,20 @@ th{font-weight:600;color:var(--muted);font-size:13px}
 td.num,th.num{text-align:right}
 td.rating{font-family:"Zilla Slab",Georgia,serif;font-size:20px;font-weight:700}
 .empty{color:var(--muted);padding:12px 0}
+#board tr[data-name]{cursor:pointer}
+#board tr[data-name]:hover{background:var(--bg)}
+#board tr.sel{background:var(--accent);color:var(--accent-ink)}
+#board tr.sel td.rating,#board tr.sel td{color:inherit}
+#pchart{margin-top:14px;padding:12px;border-radius:8px;background:var(--bg)}
+#pchart .pchead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:4px}
+#pchart svg{display:block;width:100%;height:auto;overflow:visible}
+#pchart .grid{stroke:var(--line);stroke-width:1}
+#pchart .line{fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#pchart .dot{fill:var(--accent)}
+#pchart .axis{fill:var(--muted);font-size:11px}
+#pchart .cross{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3}
+#pchart .tip{fill:var(--ink);font-size:12px}
+#pchart .tipbg{fill:var(--surface);stroke:var(--line)}
 .hist{list-style:none;margin:0;padding:0}
 .hist li{padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
 .hist .hint{margin:2px 0 0}
@@ -166,7 +180,7 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
     <section aria-labelledby="h-board">
       <h2 id="h-board">Leaderboard</h2>
       <form class="row" id="lockForm" style="max-width:420px;margin-bottom:10px">
-        <input type="password" id="pass" placeholder="Admin pass" autocomplete="current-password" aria-label="Passcode">
+        <input type="password" id="pass" placeholder="Manager passcode" autocomplete="current-password" aria-label="Passcode or table code">
         <button type="submit">Unlock</button>
       </form>
       <p class="hint admin" id="unlockedNote">Manage mode is on. <button class="link" id="lockBtn" type="button">Lock</button></p>
@@ -175,6 +189,7 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
         <button type="submit">Add player</button>
       </form>
       <div class="tablewrap" id="board"></div>
+      <div id="pchart" hidden></div>
     </section>
   </div>
 
@@ -185,9 +200,6 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
       <div class="row" style="margin-top:12px">
         <select id="osize" aria-label="Number of players"><option value="3">3 players</option><option value="4">4 players (2 decks)</option></select>
         <select id="omode" aria-label="Game mode"><option value="1">Rated</option><option value="0">Casual (unrated)</option></select>
-      </div>
-      <div class="row" style="margin-top:10px">
-        <label style="display:inline-flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="oprivate" style="width:auto">Private (hidden from the list below; join with its code)</label>
       </div>
       <div class="row" style="margin-top:10px"><button class="primary" data-act="create" style="margin:0">Create a table</button></div>
       <p class="hint" style="margin-top:16px"><b>Open tables</b></p>
@@ -227,13 +239,6 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
     <label for="rigSwaps">Strength (worst cards swapped for the best ones: 0 to 20)</label><input type="number" id="rigSwaps" min="0" max="20">
     <label><input type="checkbox" id="rigLand" style="width:auto"> Also give them the landlord role when they say yes</label>
     <p class="hint" id="rigMsg" role="status"></p>
-  </details>
-  <details class="full admin">
-    <summary>Import past games</summary>
-    <p class="hint">One game per line, oldest first: landlord, peasant, peasant, winner. Write L if the landlord won and P if the peasants won. New names are added as players automatically.</p>
-    <textarea id="imp" aria-label="Past games" placeholder="Ava, Ben, Cleo, L&#10;Ben, Ava, Dan, P"></textarea>
-    <button class="primary" id="impBtn">Import games</button>
-    <p class="hint" id="impMsg" role="status"></p>
   </details>
 </div>
 
@@ -303,7 +308,7 @@ function replay(){
    one full read of the games collection here is fine — it just must not happen on every visit. */
 async function rebuildSummary(){
   var snap=await getDocs(query(collection(db,"games"),orderBy("t"))),all=[],c=S.cfg;
-  snap.forEach(function(d){var x=d.data({serverTimestamps:"estimate"});all.push({id:d.id,l:x.l,a:x.a,b:x.b,c:x.c||"",w:x.w,t:x.t&&x.t.toMillis?x.t.toMillis():null});});
+  snap.forEach(function(d){var x=d.data({serverTimestamps:"estimate"});all.push({id:d.id,l:x.l,a:x.a,b:x.b,c:x.c||"",w:x.w,t:x.t&&x.t.toMillis?x.t.toMillis():null,hadDelta:x.dl!=null});});
   var rows={};
   all.forEach(function(g){
     var ps=peas(g);
@@ -315,6 +320,16 @@ async function rebuildSummary(){
   });
   var recent=all.slice(-20);
   await setDoc(doc(db,"meta","ratings"),{cfg:c,rows:rows,recent:recent,n:all.length,updatedAt:serverTimestamp()});
+  /* Backfills dl/dp onto any older game docs that predate storing them permanently (see addGameTx),
+     so a player's rating graph has a delta to work with for their whole history, not just games
+     recorded since that change. Only touches docs that are missing it, and only runs here — a
+     rare, admin-triggered full pass — never on an ordinary page load. */
+  var stale=all.filter(function(g){return !g.hadDelta;});
+  for(var i=0;i<stale.length;i+=400){
+    var batch=writeBatch(db);
+    stale.slice(i,i+400).forEach(function(g){batch.update(doc(db,"games",g.id),{dl:g.dl,dp:g.dp});});
+    await batch.commit();
+  }
 }
 /* Applies one new game as a small transaction against the summary doc only — O(1) reads no
    matter how much game history already exists. Pass gid for a deterministic id (used by online
@@ -332,7 +347,7 @@ async function addGameTx(g,gid){
     ps.forEach(function(n,i){Tloc[n].r+=x.dp[i];Tloc[n].g++;Tloc[n].pg++;if(!g.w)Tloc[n].pw++;});
     rows[g.l]=Tloc[g.l];ps.forEach(function(n){rows[n]=Tloc[n];});
     var rec=Object.assign({id:gref.id,dl:x.dl,dp:x.dp},g,{t:Date.now()}),recent=(sum.recent||[]).concat([rec]).slice(-20);
-    tx.set(gref,Object.assign({},g,{t:serverTimestamp()}));
+    tx.set(gref,Object.assign({},g,{dl:x.dl,dp:x.dp,t:serverTimestamp()}));   // dl/dp kept permanently (not just in the capped "recent" list) so a player's rating graph can be rebuilt from their own games alone
     tx.set(sref,{cfg:S.cfg,rows:rows,recent:recent,n:(sum.n||0)+1,updatedAt:serverTimestamp()});
   });
   return gref.id;
@@ -381,15 +396,104 @@ function renderBoard(){
   t.appendChild(h);
   rows.forEach(function(n,i){
     var p=T[n],r=el("tr");
+    r.dataset.name=n;if(n===selectedPlayer)r.className="sel";
     r.appendChild(el("td",i+1));r.appendChild(el("td",n));
     r.appendChild(el("td",Math.round(p.r),"num rating"));r.appendChild(el("td",p.g,"num"));r.appendChild(el("td",p.g?pct((p.lw+p.pw)/p.g):"\u2013","num"));
     r.appendChild(el("td",p.lg?p.lw+"\u2013"+(p.lg-p.lw)+" ("+pct(p.lw/p.lg)+")":"\u2013"));
     r.appendChild(el("td",p.pg?p.pw+"\u2013"+(p.pg-p.pw)+" ("+pct(p.pw/p.pg)+")":"\u2013"));
     var td=el("td");
-    if(!p.g&&db&&S.admin){var x=el("button","\u00d7","x");x.title="Remove "+n;x.setAttribute("aria-label","Remove "+n);x.onclick=function(){deleteDoc(doc(db,"players",S.ids[n])).catch(fail);};td.appendChild(x);}
-    r.appendChild(td);t.appendChild(r);
+    if(!p.g&&db&&S.admin){var x=el("button","\u00d7","x");x.title="Remove "+n;x.setAttribute("aria-label","Remove "+n);x.onclick=function(e){e.stopPropagation();deleteDoc(doc(db,"players",S.ids[n])).catch(fail);};td.appendChild(x);}
+    r.appendChild(td);r.onclick=function(){selectPlayer(this.dataset.name);};t.appendChild(r);
   });
   b.appendChild(t);
+}
+
+/* ---------- Per-player rating graph ----------
+   Click a leaderboard row to see that player's rating after each of their own games.
+   Queried on demand (only when a row is actually clicked), never on every page load \u2014
+   the leaderboard itself still comes from the one cheap "meta/ratings" summary read. */
+var selectedPlayer=null,phToken=0;
+function selectPlayer(n){
+  selectedPlayer=(selectedPlayer===n)?null:n;
+  renderBoard();
+  if(!selectedPlayer){var box=$("pchart");box.hidden=true;box.innerHTML="";return;}
+  loadPlayerChart(selectedPlayer);
+}
+async function fetchPlayerGames(name){
+  var byId={};
+  var snaps=await Promise.all(["l","a","b","c"].map(function(f){return getDocs(query(collection(db,"games"),where(f,"==",name)));}));
+  snaps.forEach(function(snap){snap.forEach(function(d){byId[d.id]=d.data();});});
+  return Object.keys(byId).map(function(id){var g=byId[id];return{id:id,l:g.l,a:g.a,b:g.b,c:g.c||"",w:g.w,dl:g.dl,dp:g.dp,t:g.t&&g.t.toMillis?g.t.toMillis():null};})
+    .sort(function(x,y){return(x.t||0)-(y.t||0);});
+}
+function deltaFor(g,name){
+  if(g.l===name)return g.dl;
+  var i=peas(g).indexOf(name);
+  return(i>=0&&g.dp)?g.dp[i]:null;
+}
+async function loadPlayerChart(n){
+  var box=$("pchart"),my=++phToken;
+  box.hidden=false;box.innerHTML='<p class="hint">Loading '+esc(n)+"\u2019s rating history\u2026</p>";
+  try{
+    var games=await fetchPlayerGames(n);
+    if(my!==phToken)return;   // a different row was clicked while this was in flight
+    renderPlayerChart(n,games);
+  }catch(e){if(my===phToken)box.innerHTML='<p class="hint">Couldn\u2019t load rating history: '+esc(e.message)+"</p>";}
+}
+function renderPlayerChart(n,games){
+  var box=$("pchart");
+  var start=(Sum&&Sum.cfg&&Sum.cfg.start!=null)?Sum.cfg.start:S.cfg.start;
+  var pts=[{r:start,t:null,label:"Start"}],skipped=0;
+  games.forEach(function(g){
+    var d=deltaFor(g,n);
+    if(d==null){skipped++;return;}   // predates permanent per-game deltas; "Rebuild ratings" backfills this once
+    var wasLandlord=g.l===n,won=wasLandlord?g.w:!g.w;
+    pts.push({r:pts[pts.length-1].r+d,t:g.t,label:(wasLandlord?"Landlord":"Peasant")+(won?" \u2013 won":" \u2013 lost")});
+  });
+  var note=skipped?'<p class="hint">'+skipped+" older game(s) aren\u2019t in this graph yet \u2014 a manager can fix this once with \u201cRebuild ratings\u201d below.</p>":"";
+  if(pts.length<2){box.hidden=false;box.innerHTML='<p class="pchead"><b>'+esc(n)+"\u2019s rating</b></p><p class=\"hint\">No games with a stored rating change yet.</p>"+note;return;}
+  box.hidden=false;
+  box.innerHTML='<div class="pchead"><b>'+esc(n)+"\u2019s rating over time</b><span class=\"hint\">"+(pts.length-1)+" game"+(pts.length-1===1?"":"s")+"</span></div>"+svgTrend(pts)+note;
+  wireTrendHover(box,pts);
+}
+/* A small hand-rolled single-series line chart: thin 2px line, recessive gridlines, a hover
+   crosshair + tooltip wired up separately in wireTrendHover(). No charting library \u2014 this stays
+   a single static HTML file. */
+function svgTrend(pts){
+  var W=640,H=220,padL=42,padR=14,padT=14,padB=28;
+  var rs=pts.map(function(p){return p.r;}),lo=Math.min.apply(null,rs),hi=Math.max.apply(null,rs);
+  if(lo===hi){lo-=10;hi+=10;}
+  var pad=(hi-lo)*0.08;lo-=pad;hi+=pad;
+  function X(i){return padL+(pts.length===1?0:i*(W-padL-padR)/(pts.length-1));}
+  function Y(r){return padT+(H-padT-padB)*(1-(r-lo)/(hi-lo));}
+  var ticks=4,grid="",ylabels="";
+  for(var k=0;k<=ticks;k++){
+    var v=lo+(hi-lo)*k/ticks,y=Y(v);
+    grid+='<line class="grid" x1="'+padL+'" x2="'+(W-padR)+'" y1="'+y.toFixed(1)+'" y2="'+y.toFixed(1)+'"/>';
+    ylabels+='<text class="axis" x="'+(padL-6)+'" y="'+(y+3).toFixed(1)+'" text-anchor="end">'+Math.round(v)+"</text>";
+  }
+  var path=pts.map(function(p,i){return(i===0?"M":"L")+X(i).toFixed(1)+" "+Y(p.r).toFixed(1);}).join(" ");
+  var dots=pts.length<=60?pts.map(function(p,i){return'<circle class="dot" cx="'+X(i).toFixed(1)+'" cy="'+Y(p.r).toFixed(1)+'" r="3"/>';}).join(""):"";
+  var lastLbl='<text class="axis" x="'+X(pts.length-1).toFixed(1)+'" y="'+(Y(pts[pts.length-1].r)-8).toFixed(1)+'" text-anchor="end" font-weight="700">'+Math.round(pts[pts.length-1].r)+"</text>";
+  return'<svg viewBox="0 0 '+W+" "+H+'" role="img" aria-label="Rating over time, ending at '+Math.round(pts[pts.length-1].r)+'" data-w="'+W+'" data-h="'+H+'" data-padl="'+padL+'" data-padr="'+padR+'" data-n="'+pts.length+'">'
+    +grid+ylabels+'<path class="line" d="'+path+'"/>'+dots+lastLbl+'<g class="hoverlayer"></g></svg>';
+}
+function wireTrendHover(box,pts){
+  var svg=box.querySelector("svg");if(!svg)return;
+  var W=+svg.dataset.w,padL=+svg.dataset.padl,padR=+svg.dataset.padr,n=+svg.dataset.n;
+  var layer=svg.querySelector(".hoverlayer");
+  svg.addEventListener("mousemove",function(e){
+    var rect=svg.getBoundingClientRect(),px=(e.clientX-rect.left)/rect.width*W;
+    var i=n===1?0:Math.round((px-padL)/((W-padL-padR)/(n-1)));
+    i=Math.max(0,Math.min(n-1,i));
+    var p=pts[i],x=padL+(n===1?0:i*(W-padL-padR)/(n-1)),H=+svg.viewBox.baseVal.height||220;
+    var tipText=(p.t?stamp(p.t):"Start")+" \u2014 "+Math.round(p.r)+(p.label&&p.t?" ("+p.label+")":"");
+    var tw=tipText.length*6.2+16,tx=Math.min(Math.max(x-tw/2,2),W-tw-2);
+    layer.innerHTML='<line class="cross" x1="'+x.toFixed(1)+'" x2="'+x.toFixed(1)+'" y1="14" y2="'+(H-28)+'"/>'
+      +'<rect class="tipbg" x="'+tx.toFixed(1)+'" y="2" width="'+tw.toFixed(1)+'" height="18" rx="4"/>'
+      +'<text class="tip" x="'+(tx+8).toFixed(1)+'" y="15">'+esc(tipText)+"</text>";
+  });
+  svg.addEventListener("mouseleave",function(){layer.innerHTML="";});
 }
 function renderHist(){
   var u=$("hist");u.innerHTML="";
@@ -438,55 +542,6 @@ $("rebuild").onclick=async function(){
   $("rebuild").disabled=false;
 };
 ["selL","selA","selB","wl","wp"].forEach(function(id){$(id).addEventListener("change",renderPreview);});
-
-$("impBtn").onclick=async function(){
-  var msg=$("impMsg");
-  if(!db){msg.textContent="Connect the database first.";return;}
-  var lines=$("imp").value.split("\n").map(function(s){return s.trim();}).filter(Boolean);
-  var canon={},errs=[],games=[],newNames=[];
-  S.players.forEach(function(n){canon[n.toLowerCase()]=n;});
-  lines.forEach(function(line,i){
-    var f=line.split(/[,\t]/).map(function(s){return s.trim();});
-    if(f.length!==4){errs.push("Line "+(i+1)+": needs four parts.");return;}
-    var w=f[3].charAt(0).toLowerCase(),won;
-    if(w==="l")won=true;else if(w==="p")won=false;
-    else{errs.push("Line "+(i+1)+": the winner must be L or P.");return;}
-    var names=f.slice(0,3),ok=true;
-    names.forEach(function(n,j){
-      if(!n||n.length>24){ok=false;return;}
-      var k=n.toLowerCase();
-      if(!canon[k]){canon[k]=n;newNames.push(n);}
-      names[j]=canon[k];
-    });
-    if(!ok){errs.push("Line "+(i+1)+": names must be 1 to 24 characters.");return;}
-    var uniq={};names.forEach(function(n){uniq[n.toLowerCase()]=1;});
-    if(Object.keys(uniq).length<3){errs.push("Line "+(i+1)+": use three different players.");return;}
-    games.push({l:names[0],a:names[1],b:names[2],w:won});
-  });
-  if(errs.length){msg.textContent="Nothing imported. "+errs.slice(0,5).join(" ");return;}
-  if(!games.length){msg.textContent="Paste at least one game.";return;}
-  var now=Date.now(),ops=[];
-  newNames.forEach(function(n,j){
-    ops.push([doc(db,"players",n.toLowerCase().replace(/[\/\s]/g,"_")),{name:n,t:new Date(now-(games.length+newNames.length+5-j)*1000)}]);
-  });
-  games.forEach(function(g,i){
-    g.t=new Date(now-(games.length-i)*1000);
-    ops.push([doc(collection(db,"games")),g]);
-  });
-  msg.textContent="Importing\u2026";$("impBtn").disabled=true;
-  try{
-    for(var i=0;i<ops.length;i+=400){
-      var batch=writeBatch(db);
-      ops.slice(i,i+400).forEach(function(o){batch.set(o[0],o[1]);});
-      await batch.commit();
-    }
-    $("imp").value="";
-    msg.textContent="Imported "+games.length+" games"+(newNames.length?" and "+newNames.length+" new players":"")+". Rebuilding ratings\u2026";
-    await rebuildSummary();
-    msg.textContent="Imported "+games.length+" games"+(newNames.length?" and "+newNames.length+" new players":"")+".";
-  }catch(e){msg.textContent="Couldn\u2019t import: "+e.message;}
-  $("impBtn").disabled=false;
-};
 
 /* ---------- Remove games by time window (admin) ---------- */
 function dRange(){
@@ -538,7 +593,8 @@ var watchers=[],presTimer=null,seen={};           // who has the table open with
    A bot occupies a seat like a real player but has no browser of its own: edit BOT_NAMES below
    to change the names handed out, and the host's own browser plays each bot's turns for it. */
 var BOT_PREFIX="bot:";
-var BOT_NAMES=["Pip","Remy","Sable","Juno","Quantative Quandale dingle pringle who is also single the second","Subway boy","Discount boy","P Diddy","Epstien","Ghost of Christmas past","Ghost of Christmas present","Ghost of Christmas Yet to come","Tiny Tim","Skibidi Sigma number 7"];
+var BOT_NAMES=["Ace","Luna","Fox","Pip","Remy","Sable","Juno","Nico","Wren","Zephyr","Milo","Indigo","Tala","Orin","Sunny","Blaze","Quantative Quandale dingle pringle who is also single the second","Subway boy","discount boy","Mystery Guy","Rando"];
+/* Bot behaviour settings. Edit these numbers to change how often bots pass.
    BOT_TEAMMATE_PASS: chance (0 to 1) that a peasant bot lets a fellow peasant's play stand instead of beating it.
                       1 = always pass on a teammate (the old behaviour), 0 = never, so bots take the lead more often.
    BOT_BOMB_AT:       a bot will use a bomb or rocket to stop an opponent who has this many cards or fewer left.
@@ -1220,10 +1276,10 @@ function myName(){
 }
 async function createRoom(){
   var n=myName();if(!n)return;
-  var N=$("osize").value==="4"?4:3,rated=$("omode").value!=="0",priv=!!$("oprivate").checked;
+  var N=$("osize").value==="4"?4:3,rated=$("omode").value!=="0";
   var c="",A="ABCDEFGHJKLMNPQRSTUVWXYZ";for(var i=0;i<4;i++)c+=A[Math.floor(Math.random()*A.length)];
   var seats=fill(N,""),names=fill(N,"");seats[0]=uid();names[0]=n;
-  try{await setDoc(doc(db,"rooms",c),{host:uid(),seats:seats,names:names,size:N,rated:rated,private:priv,phase:"lobby",gameNo:0,counts:fill(N,0),rules:HARD_RULES,deleteAt:null,t:serverTimestamp()});watch(c);omsg(priv?"Private table created. Share its code — it won’t show up in the open tables list.":"");}
+  try{await setDoc(doc(db,"rooms",c),{host:uid(),seats:seats,names:names,size:N,rated:rated,private:false,phase:"lobby",gameNo:0,counts:fill(N,0),rules:HARD_RULES,deleteAt:null,t:serverTimestamp()});watch(c);omsg("");}
   catch(e){omsg(e.message);}
 }
 async function joinRoom(c){
