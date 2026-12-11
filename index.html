@@ -1,5 +1,4 @@
 <!DOCTYPE html>
-<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -594,12 +593,13 @@ var watchers=[],presTimer=null,seen={};           // who has the table open with
    A bot occupies a seat like a real player but has no browser of its own: edit BOT_NAMES below
    to change the names handed out, and the host's own browser plays each bot's turns for it. */
 var BOT_PREFIX="bot:";
-var BOT_NAMES=["Pip","Quantative Quandale dingle pringle who is also single the second","Subway boy","discount boy","Epstien","P Diddy","Ghost of Christmas past","Ghost of Christmas Present","Ghost of Christmas of yet to come","Tiny Tim","John Cambridge","John Imperial","John pork","Micheal Jackson","Daddy Nabeel","Skibidi Simga num 7];
+var BOT_NAMES=["Pip","Quantative Quandale dingle pringle who is also single the second","Subway boy","discount boy","Epstien","P Diddy","Ghost of Christmas past","Ghost of Christmas Present","Ghost of Christmas of yet to come","Tiny Tim","John Cambridge","John Imperial","John pork","Micheal Jackson","Daddy Nabeel","Skibidi Sigma num 7"];
+/* Bot behaviour settings. Edit these numbers to change how often bots pass.
    BOT_TEAMMATE_PASS: chance (0 to 1) that a peasant bot lets a fellow peasant's play stand instead of beating it.
                       1 = always pass on a teammate (the old behaviour), 0 = never, so bots take the lead more often.
    BOT_BOMB_AT:       a bot will use a bomb or rocket to stop an opponent who has this many cards or fewer left.
                       Raise it to make bots bomb sooner and pass less. */
-var BOT_TEAMMATE_PASS=0.4;
+var BOT_TEAMMATE_PASS=0.3;
 var BOT_BOMB_AT=7;
 /* Bot difficulty. Casual tables only.
    "normal": the standard bots.
@@ -1456,13 +1456,13 @@ function startLobby(){
 function renderPublic(){
   var box=$("opublic");if(!box)return;
   box.innerHTML="";
-  var rows=pubRooms.filter(function(r){return r.seats&&r.names&&r.seats.some(Boolean)&&!r.private;});
+  var rows=pubRooms.filter(function(r){return r.seats&&r.names&&r.seats.some(Boolean)&&(!r.private||S.admin);});   // admins see private tables too
   if(!rows.length){box.appendChild(el("p","No open tables yet. Create one above.","empty"));return;}
   rows.forEach(function(r){
     var names=r.names.filter(Boolean),open=r.seats.indexOf("")>=0&&(r.phase==="lobby"||r.phase==="done");
     var row=el("div",null,"pub"),info=el("div",null,"pubinfo");
     info.appendChild(el("b",r.code));
-    info.appendChild(document.createTextNode(" · "+(r.phase==="lobby"?"waiting":(r.phase==="done"?"finished":"playing"))+" · "+names.length+"/"+r.seats.length+(r.seats.length===4?" · 4 players":"")+(r.rated===false?" · casual":"")));
+    info.appendChild(document.createTextNode(" · "+(r.phase==="lobby"?"waiting":(r.phase==="done"?"finished":"playing"))+" · "+names.length+"/"+r.seats.length+(r.seats.length===4?" · 4 players":"")+(r.rated===false?" · casual":"")+(r.private?" · private":"")));
     info.appendChild(el("div",names.join(", "),"hint"));
     row.appendChild(info);
     var acts=el("div",null,"pubacts");
