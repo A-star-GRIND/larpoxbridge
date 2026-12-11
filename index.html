@@ -180,7 +180,7 @@ button.card.sel{transform:translateY(-8px);border-color:var(--accent);box-shadow
     <section aria-labelledby="h-board">
       <h2 id="h-board">Leaderboard</h2>
       <form class="row" id="lockForm" style="max-width:420px;margin-bottom:10px">
-        <input type="password" id="pass" placeholder="Manager passcode" autocomplete="current-password" aria-label="Passcode or table code">
+        <input type="password" id="pass" placeholder="Admin pass" autocomplete="current-password" aria-label="Passcode or table code">
         <button type="submit">Unlock</button>
       </form>
       <p class="hint admin" id="unlockedNote">Manage mode is on. <button class="link" id="lockBtn" type="button">Lock</button></p>
@@ -267,7 +267,7 @@ const MAX_AGE_MS=12*3600*1000;   // safety net: any table older than this is del
 const PRESENCE_MS=75*1000;       // a watcher counts as present for this long after their last heartbeat
 
 /* offset4 is the landlord offset for 4-player games (1 landlord against 3 peasants) */
-const DEF={start:500,scale:400,offset:0,offset4:0,kNew:40,kMid:24,kEst:16,prov:20,est:100};
+const DEF={start:500,scale:400,offset:0,offset4:0,kNew:40,kMid:24,kEst:20,prov:20,est:100};
 const configured=!/^(PASTE|__)/.test(firebaseConfig.apiKey);   // placeholder = not connected (e.g. opened without the build step)
 let db=null,auth=null;
 const S={admin:false,players:[],ids:{},cfg:Object.assign({},DEF)};
@@ -593,14 +593,14 @@ var watchers=[],presTimer=null,seen={};           // who has the table open with
    A bot occupies a seat like a real player but has no browser of its own: edit BOT_NAMES below
    to change the names handed out, and the host's own browser plays each bot's turns for it. */
 var BOT_PREFIX="bot:";
-var BOT_NAMES=["Ace","Luna","Fox","Pip","Remy","Sable","Juno","Nico","Wren","Zephyr","Milo","Indigo","Tala","Orin","Sunny","Blaze","Quantative Quandale dingle pringle who is also single the second","Subway boy","discount boy","Mystery Guy","Rando"];
+var BOT_NAMES=["Pip","Quantative Quandale dingle pringle who is also single the second","Subway boy","discount boy","Epstien","P Diddy","Ghost of Christmas past","Ghost of Christmas Present","Ghost of Christmas of yet to come","Tiny Tim","John Cambridge","John Imperial","John pork","Micheal Jackson","Daddy Nabeel"];
 /* Bot behaviour settings. Edit these numbers to change how often bots pass.
    BOT_TEAMMATE_PASS: chance (0 to 1) that a peasant bot lets a fellow peasant's play stand instead of beating it.
                       1 = always pass on a teammate (the old behaviour), 0 = never, so bots take the lead more often.
    BOT_BOMB_AT:       a bot will use a bomb or rocket to stop an opponent who has this many cards or fewer left.
                       Raise it to make bots bomb sooner and pass less. */
-var BOT_TEAMMATE_PASS=0.3;
-var BOT_BOMB_AT=7;
+var BOT_TEAMMATE_PASS=0.4;
+var BOT_BOMB_AT=6;
 /* Bot difficulty. Casual tables only.
    "normal": the standard bots.
    "hard":   the hardest honest difficulty. Bots count every card played so far to know what is still out there,
@@ -774,6 +774,33 @@ function leadCandidates(cards){
   return out.filter(validCombo);
 }
 function without(cards,pick){return cards.filter(function(c){return pick.indexOf(c)<0;});}
+/* lowestPlay() answers a single/pair/triple with the lowest cards that beat it, with no regard
+   for what those cards are part of — so it will happily snap one card off a bomb, or split a
+   triple, to beat a lone 5. This keeps the SAME play (same kind, still the cheapest that wins)
+   but sources it from the smallest same-rank group available, so good combos stay whole. The
+   one exception: it won't burn a lone Ace, 2 or joker just to spare a pair — a pair isn't worth
+   a premium card. Used by the hard and crazy bots only; normal bots keep the plain lowest play. */
+function keepShape(cards,last,raw){
+  if(!raw)return raw;
+  var lastCl=classify(last.cards,R());
+  if(!lastCl||lastCl.t!=="x")return raw;            // only plain single/pair/triple follows
+  var need=lastCl.n,by={};
+  cards.forEach(function(c){var v=cv(c);(by[v]=by[v]||[]).push(c);});
+  var rawGrp=by[cv(raw[0])]?by[cv(raw[0])].length:need;
+  var best=null;
+  Object.keys(by).map(Number).forEach(function(v){
+    if(v<=lastCl.v)return;                           // must beat
+    var size=by[v].length;
+    if(size<need)return;                             // not enough of this rank
+    if(need>1&&v>12)return;                          // only one of each joker, so no joker pairs/triples
+    var score=size*100+v;                            // break the smallest group first, then the lowest rank
+    if(best===null||score<best.score)best={v:v,size:size,score:score};
+  });
+  if(!best||best.size>=rawGrp)return raw;            // nothing sourced from a smaller group than lowestPlay already found
+  if(need===1&&best.v>=11&&rawGrp<3)return raw;      // don't spend a lone A/2/joker just to keep a mere pair whole
+  var pick=by[best.v].slice(0,need),cl=classify(pick,R());
+  return(cl&&allowed(cl,R())&&beats(lastCl,cl))?pick:raw;
+}
 function hardLead(i,cards){
   var whole=validCombo(cards);if(whole)return cards.slice();
   var cands=leadCandidates(cards);
@@ -805,6 +832,7 @@ function hardFollow(i,cards,last){
   var raw=lowestPlay(cards,last);
   if(!raw)return null;
   if(raw.length===cards.length)return raw;                       // plays out: win
+  raw=keepShape(cards,last,raw);                                 // same play, sourced to break the least structure
   var cl=classify(raw,R()),big=(cl.t==="bomb"||cl.t==="rocket");
   var opp=oppCounts(i),oppMin=Math.min.apply(null,opp),teammate=teamOf(i)===teamOf(last.seat);
   if(teammate)return null;                                       // never cut a teammate's play
@@ -822,6 +850,7 @@ function crazyFollow(i,cards,last){
   var raw=lowestPlay(cards,last);
   if(!raw)return null;
   if(raw.length===cards.length)return raw;
+  raw=keepShape(cards,last,raw);                                 // same play, sourced to break the least structure
   var cl=classify(raw,R()),big=(cl.t==="bomb"||cl.t==="rocket");
   var oppMin=Math.min.apply(null,oppCounts(i));
   if(teamOf(i)===teamOf(last.seat))return null;
