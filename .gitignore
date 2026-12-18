@@ -4,3 +4,12 @@
 .dev.vars.*
 .env
 .env.*
+
+# Firebase service-account keys — never commit
+*service-account*.json
+serviceAccount*.json
+node_modules/
+
+# Local copies of deploy instructions/secrets
+firebase-debug.log
+.firebase/

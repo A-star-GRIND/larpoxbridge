@@ -1,0 +1,69 @@
+rules_version = '2';
+
+/*
+ * Access rules for the Fight the Landlord ratings site.
+ *
+ * - Everyone can read the leaderboard and public table data.
+ * - Anonymous players (the app signs visitors in anonymously automatically) can
+ *   create and update rooms so online play keeps working.
+ * - Only the manager account (custom claim admin: true, signed in after the
+ *   epoch below) can add/remove players and physical games, undo, import, etc.
+ *
+ * IMPORTANT: MANAGER_EPOCH is a Unix timestamp. Bump it to the current time
+ * whenever the manager password is changed, to invalidate old sessions.
+ */
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function manager() {
+      return signedIn()
+        && request.auth.token.admin == true
+        && request.auth.token.auth_time >= 1797593681; // MANAGER_EPOCH — bump on password rotation
+    }
+
+    /* Leaderboard history. Physical games are manager-only. Rated online games
+       are created by whichever player won, with a deterministic online_ id. */
+    match /games/{gameId} {
+      allow read: if true;
+      allow create: if manager() || (signedIn() && gameId.matches('^online_'));
+      allow update, delete: if manager();
+    }
+
+    /* Player list: manager-only writes. */
+    match /players/{playerId} {
+      allow read: if true;
+      allow write: if manager();
+    }
+
+    /* Cached ratings summary. Online game recording updates it in the same
+       transaction as the game, so allow a signed-in user to append exactly one
+       game without changing the rating configuration. */
+    match /meta/{docId} {
+      allow read: if true;
+      allow create: if manager();
+      allow update: if manager() || (
+        signedIn()
+        && docId == 'ratings'
+        && request.resource.data.cfg == resource.data.cfg
+        && request.resource.data.n == resource.data.n + 1
+      );
+      allow delete: if manager();
+    }
+
+    /* Online tables and their hands/chat/presence: any signed-in player can
+       use them, including the app's anonymous accounts. */
+    match /rooms/{roomId} {
+      allow read: if true;
+      allow write: if signedIn();
+
+      match /{subcollection}/{docId} {
+        allow read: if true;
+        allow write: if signedIn();
+      }
+    }
+  }
+}

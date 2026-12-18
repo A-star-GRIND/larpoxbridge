@@ -1788,10 +1788,14 @@ if(configured){
   db=getFirestore(app);
   auth=getAuth(app);
   onAuthStateChanged(auth,function(u){
-    var ad=!!u&&!u.isAnonymous&&String(u.email||"").toLowerCase()===ADMIN_EMAIL.toLowerCase();
-    S.admin=ad;
-    document.body.classList.toggle("unlocked",ad);
-    refresh();
+    /* Admin is now a verified Firebase custom claim, not a comparison against
+       a hardcoded email. Firestore rules enforce the same claim server-side. */
+    function applyAdmin(ad){S.admin=ad;document.body.classList.toggle("unlocked",ad);refresh();}
+    if(u&&!u.isAnonymous){
+      u.getIdTokenResult(true).then(function(r){applyAdmin(!!(r.claims&&r.claims.admin));}).catch(function(){applyAdmin(false);});
+    }else{
+      applyAdmin(false);
+    }
     if(u&&pendingCode&&!code){var pc=pendingCode;pendingCode=null;watch(pc);}
     if(u&&!sweepTimer){sweep();sweepTimer=setInterval(sweep,60000);}
     if(u)startLobby();
