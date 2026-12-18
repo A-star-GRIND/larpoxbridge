@@ -107,6 +107,25 @@ Recreating the account invalidates all old sessions and refresh tokens.
 - **`meta/ratings`:** manager-only, plus a narrow exception for signed-in users appending exactly one online game without changing the rating config.
 - **`rooms` and subcollections:** any signed-in user (including anonymous) so multiplayer works.
 
+## Cleaning up Authentication users
+
+The app signs every visitor in anonymously, so anonymous Auth accounts accumulate. You can delete them in bulk without touching Firestore data:
+
+```powershell
+cd 'C:\Users\Surya\Desktop\elo system'
+node scripts/cleanup-auth-users.mjs 'C:\Users\Surya\AppData\Local\Temp\opencode\firebase-sa.json'
+```
+
+That is a **dry run** — it prints how many users would be deleted and keeps `BrianDong22@gmail.com`. Add `--apply` to actually delete:
+
+```powershell
+node scripts/cleanup-auth-users.mjs 'C:\Users\Surya\AppData\Local\Temp\opencode\firebase-sa.json' --apply
+```
+
+Add `--anonymous-only` to delete only accounts with no email/password provider. The script deletes in batches of 1,000 and never writes to Firestore, so games, players and ratings are untouched.
+
+This is a cleanup, not a permanent fix: the next time people open the site, new anonymous accounts are created again. That is normal and required for online play. Deleting them has no effect on the leaderboard, which is stored in Firestore, not Auth.
+
 ## Known limitation
 
 A determined player can still write directly to `meta/ratings` through the Firestore SDK because online rated games require that write from an anonymous client. Closing that gap properly means moving online game recording to a trusted backend (a Cloudflare Worker or Cloud Function with a service account). The manager password and custom claim now reliably protect the **admin UI and physical game records**, which was the reported problem.
