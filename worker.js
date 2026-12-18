@@ -451,6 +451,53 @@ async function postWithTimeout(url, options, ms) {
   }
 }
 
+/* Compact red embed for an attempt that is being denied by the gate. */
+function buildBlockEmbed(ctx, reason) {
+  return {
+    title: "\ud83d\udeab Blocked visitor",
+    color: COLORS.red,
+    fields: [
+      {
+        name: "\ud83d\udcc4 Page & Browser",
+        value: lines([
+          item("Page", code(ctx.page, 120)),
+          item("Referrer", code(ctx.referrer, 120)),
+          item("Device / OS / Browser", ctx.uaLine),
+          item("User agent", code(ctx.ua, 160)),
+          item("Platform hint", code(ctx.platform, 60)),
+          item("Screen", code(ctx.screen, 40)),
+          item("Language", code(ctx.language, 40)),
+          item("CF Ray", code(ctx.ray, 40)),
+        ]),
+        inline: false,
+      },
+      { name: "\ud83d\udccd Visitor IP", value: code(ctx.ip, 45) || "\u2014", inline: false },
+      { name: "\u26d4 Block reason", value: clean(reason, 300), inline: false },
+    ],
+    footer: { text: "Visitor gate \u00b7 " + new Date().toISOString() },
+  };
+}
+
+async function sendDiscord(env, embed) {
+  try {
+    const sent = await postWithTimeout(env.DISCORD_WEBHOOK_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        embeds: [embed],
+        allowed_mentions: { parse: [] }, // no pings from visitor-controlled strings
+      }),
+    }, 8000);
+    if (!sent.ok) {
+      console.error("Discord webhook returned HTTP " + sent.status);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 export default {
   async fetch(request, env) {
     const origin = request.headers.get("Origin") || "";
@@ -490,12 +537,6 @@ export default {
     if (!/^[0-9a-fA-F:.]{2,45}$/.test(ip)) {
       return json({ error: "No valid client IP" }, 400, cors);
     }
-    if (isIgnored(ip, env.IGNORED_IPS)) {
-      return json({ ok: true, skipped: "whitelisted" }, 200, cors);
-    }
-    /* A tab that has already alerted skips API/Discord cost on refreshes. */
-    if (body.notify === false) return json({ ok: true }, 200, cors);
-
     const ctx = {
       page: clean(body.page, 200),
       referrer: clean(body.referrer || "Direct", 200),
@@ -512,6 +553,18 @@ export default {
       ray: clean(request.headers.get("CF-Ray"), 40),
       ip: ip,
     };
+
+    /* Blacklist is checked before IGNORED_IPS so blacklisted visits always
+       produce an alert, even if that address is also in the noise filter. */
+    if (isIgnored(ip, env.BLOCKED_IPS)) {
+      if (body.notify !== false) await sendDiscord(env, buildBlockEmbed(ctx, "IP is on the blacklist."));
+      return json({ ok: true, blocked: true }, 200, cors);
+    }
+    if (isIgnored(ip, env.IGNORED_IPS)) {
+      return json({ ok: true, skipped: "whitelisted" }, 200, cors);
+    }
+    /* A tab that has already alerted skips API/Discord cost on refreshes. */
+    if (body.notify === false) return json({ ok: true }, 200, cors);
 
     /* Both lookups run in parallel so the extra cross-check doesn't add a
        second round trip. A failure in one never blocks the other. */
@@ -545,23 +598,27 @@ export default {
     }
 
     const embed = buildEmbed(data, ctx, lookupError, request.cf, ip2, ip2Error);
-    try {
-      const sent = await postWithTimeout(env.DISCORD_WEBHOOK_URL, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          embeds: [embed],
-          allowed_mentions: { parse: [] }, // no pings from visitor-controlled strings
-        }),
-      }, 8000);
-      if (!sent.ok) {
-        console.error("Discord webhook returned HTTP " + sent.status);
-        return json({ ok: false, error: "Discord delivery failed" }, 502, cors);
-      }
-    } catch (e) {
-      return json({ ok: false, error: "Discord delivery failed" }, 502, cors);
+
+    const privacy = data.privacy || {};
+    const flags = [];
+    if (privacy.is_vpn) flags.push("VPN");
+    if (privacy.is_proxy) flags.push("Proxy");
+    if (privacy.is_tor) flags.push("Tor");
+    if (flags.length) {
+      embed.color = COLORS.red;
+      embed.title = ("\ud83d\udeab BLOCKED \u00b7 " + embed.title).slice(0, 256);
+      embed.fields.unshift({
+        name: "\u26d4 Block reason",
+        value: flags.join(" + ") + " detected by IPLocate.",
+        inline: false,
+      });
+      if (body.notify !== false) await sendDiscord(env, embed);
+      return json({ ok: true, blocked: true }, 200, cors);
     }
 
+    if (!await sendDiscord(env, embed)) {
+      return json({ ok: false, error: "Discord delivery failed" }, 502, cors);
+    }
     return json({ ok: true }, 200, cors);
   },
 };

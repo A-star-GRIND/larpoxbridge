@@ -136,6 +136,27 @@ Note: `curl`-style User-Agents are deliberately filtered as bots by the Worker, 
 | Discord rejects the embed | Unlikely (fields are trimmed below Discord's 25-field / 6,000-char limits), but check Worker logs for `Discord webhook returned HTTP …`. |
 | Duplicate alerts on refresh | sessionStorage was cleared or the URL path changed (trailing slash counts as a different path). |
 
+## Blocked IPs and VPN gate
+
+The Worker denies access (soft gate) when either:
+
+1. the visitor's IP matches an entry in the `BLOCKED_IPS` secret (exact IPs and IPv4/IPv6 CIDR ranges, comma-separated), **or**
+2. IPLocate reports `privacy.is_vpn`, `is_proxy`, or `is_tor` as true.
+
+`is_icloud_relay` and `is_hosting` do **not** block. The blacklist is checked before `IGNORED_IPS`, so a blacklisted address still produces an alert even if it is also in the noise filter.
+
+Manage the blacklist with:
+
+```bash
+wrangler secret put BLOCKED_IPS
+# e.g. 208.87.241.79,104.192.227.250,2a09:bac0::/29
+wrangler deploy   # redeploy so the new value is picked up
+```
+
+Blocked visits produce a **red** Discord embed (page/browser context, IP, and block reason) and the page shows an "Access denied" overlay. Only the first load per path per tab alerts; refreshes still check the gate but stay silent.
+
+This is a **client-side deterrent**: disabling JavaScript or blocking the Worker request bypasses the overlay. Real access control requires Cloudflare in front of a custom domain. Also note that VPN detection is imperfect — corporate VPNs, university networks, and privacy relays can be flagged, so legitimate visitors may occasionally be denied.
+
 ## Whitelisted IPs (no Discord alert)
 
 Add addresses you don't want to log to a Cloudflare secret named `IGNORED_IPS`:
