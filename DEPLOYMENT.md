@@ -153,9 +153,26 @@ wrangler secret put BLOCKED_IPS
 wrangler deploy   # redeploy so the new value is picked up
 ```
 
-Blocked visits produce a **red** Discord embed (page/browser context, IP, and block reason) and the page shows an "Access denied" overlay. Only the first load per path per tab alerts; refreshes still check the gate but stay silent.
+Blocked visits produce a **red** Discord embed (page/browser context, IP, and block reason). Only the first load per path per tab alerts; refreshes still check the gate but stay silent.
 
-This is a **client-side deterrent**: disabling JavaScript or blocking the Worker request bypasses the overlay. Real access control requires Cloudflare in front of a custom domain. Also note that VPN detection is imperfect — corporate VPNs, university networks, and privacy relays can be flagged, so legitimate visitors may occasionally be denied.
+The page content is hidden by default and shown **only after** the Worker says allowed. With JavaScript disabled, a `<noscript>` message is shown instead. If the Worker request fails (ad-blocker, offline, Cloudflare error) the page stays hidden and shows a "Couldn't verify access — Retry" panel (**fail closed**). This means a legitimate visitor with an ad-blocker may need to disable it; the check only runs on page load, so enabling a VPN afterwards is not detected. Real access control still requires Cloudflare in front of a custom domain. VPN detection is imperfect — WARP, iCloud Relay, corporate VPNs and privacy relays can slip through or cause false positives.
+
+### Emergency bypass
+
+If the gate breaks or locks everyone out, use the secret token in the URL:
+
+```
+https://a-star-grind.github.io/larpoxbridge/?gate=<GATE_BYPASS_TOKEN>
+```
+
+The Worker accepts the token from the `GATE_BYPASS_TOKEN` secret, skips all blocking and Discord alerts, and the page reveals itself. To change the token:
+
+```bash
+wrangler secret put GATE_BYPASS_TOKEN
+wrangler deploy
+```
+
+For maintenance you can also disable blocking entirely by setting the plain-text secret `GATE_DISABLED=true` (`wrangler secret put GATE_DISABLED`, then deploy). Remove it or set it to `false` to restore the gate.
 
 ## Whitelisted IPs (no Discord alert)
 

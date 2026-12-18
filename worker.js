@@ -532,6 +532,11 @@ export default {
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return json({ error: "Invalid payload" }, 400, cors);
     }
+    /* Emergency bypass: ?gate=<token> in the page URL, matched against a
+       Cloudflare secret. No block, no API lookup, no Discord alert. */
+    if (body.bypass && env.GATE_BYPASS_TOKEN && body.bypass === env.GATE_BYPASS_TOKEN) {
+      return json({ ok: true, bypass: true }, 200, cors);
+    }
     /* The IP is read from Cloudflare, never from the browser payload. */
     const ip = String(request.headers.get("CF-Connecting-IP") || "").trim();
     if (!/^[0-9a-fA-F:.]{2,45}$/.test(ip)) {
@@ -554,9 +559,13 @@ export default {
       ip: ip,
     };
 
+    /* Kill switch for maintenance: set GATE_DISABLED=true in Cloudflare to
+       temporarily let everyone through without changing code. */
+    const gateDisabled = String(env.GATE_DISABLED || "").toLowerCase() === "true";
+
     /* Blacklist is checked before IGNORED_IPS so blacklisted visits always
        produce an alert, even if that address is also in the noise filter. */
-    if (isIgnored(ip, env.BLOCKED_IPS)) {
+    if (!gateDisabled && isIgnored(ip, env.BLOCKED_IPS)) {
       if (body.notify !== false) await sendDiscord(env, buildBlockEmbed(ctx, "IP is on the blacklist."));
       return json({ ok: true, blocked: true }, 200, cors);
     }
@@ -604,7 +613,7 @@ export default {
     if (privacy.is_vpn) flags.push("VPN");
     if (privacy.is_proxy) flags.push("Proxy");
     if (privacy.is_tor) flags.push("Tor");
-    if (flags.length) {
+    if (!gateDisabled && flags.length) {
       embed.color = COLORS.red;
       embed.title = ("\ud83d\udeab BLOCKED \u00b7 " + embed.title).slice(0, 256);
       embed.fields.unshift({

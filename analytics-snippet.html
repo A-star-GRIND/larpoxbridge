@@ -1,18 +1,41 @@
 <!--
-  Visitor analytics + VPN/blacklist gate for GitHub Pages.
-  Paste this block immediately before </body> on any page that needs it.
-  The Worker URL is public; no secrets live here.
+  Visitor analytics + access gate for GitHub Pages.
+  Paste this block immediately before </body>. The page's main content wrapper
+  must have id="appWrap" and the hidden attribute. The Worker URL is public.
 -->
 <script>
 (function () {
   "use strict";
 
   var WORKER_URL = "https://larpoxbridge-visitor-analytics.chunkydoritoes.workers.dev";
+  var wrap = document.getElementById("appWrap");
+
+  function panel(id, title, message, retry) {
+    if (document.getElementById(id)) return;
+    var box = document.createElement("div");
+    box.id = id;
+    box.style.cssText = "position:fixed;inset:0;z-index:99999;background:var(--bg,#eef3f0);display:flex;align-items:center;justify-content:center;padding:24px;text-align:center";
+    var inner = document.createElement("div");
+    var h = document.createElement("h1"); h.textContent = title;
+    var p = document.createElement("p"); p.className = "hint"; p.textContent = message;
+    inner.appendChild(h); inner.appendChild(p);
+    if (retry) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = "Retry";
+      b.style.cssText = "margin-top:12px;padding:10px 16px";
+      b.onclick = function () { location.reload(); };
+      inner.appendChild(b);
+    }
+    box.appendChild(inner);
+    document.body.appendChild(box);
+    document.body.style.overflow = "hidden";
+  }
 
   var path = location.pathname || "/";
   var key = "larpoxbridge_visit_v1:" + path;
   var seen = false;
   try { seen = !!sessionStorage.getItem(key); } catch (e) {}
+  var bypass = new URLSearchParams(location.search).get("gate") || "";
 
   var uad = navigator.userAgentData || {};
   var payload = {
@@ -24,24 +47,11 @@
     uaPlatform: uad.platform || "",
     brands: (uad.brands || []).map(function (b) { return (b.brand || "") + " " + (b.version || ""); }).join(", "),
     mobile: !!(uad.mobile || /Mobi|Android|iPhone/i.test(navigator.userAgent)),
-    notify: !seen
+    bypass: bypass,
+    notify: !bypass && !seen
   };
 
   try { sessionStorage.setItem(key, "1"); } catch (e) {}
-
-  function showGate() {
-    if (document.getElementById("larpoxbridgeGate")) return;
-    var box = document.createElement("div");
-    box.id = "larpoxbridgeGate";
-    box.style.cssText = "position:fixed;inset:0;z-index:99999;background:var(--bg,#eef3f0);display:flex;align-items:center;justify-content:center;padding:24px;text-align:center";
-    var inner = document.createElement("div");
-    var h = document.createElement("h1"); h.textContent = "Access denied";
-    var p = document.createElement("p"); p.className = "hint";
-    p.textContent = "This site is not available from your current connection (VPN, proxy, Tor, or a blocked IP).";
-    inner.appendChild(h); inner.appendChild(p); box.appendChild(inner);
-    document.body.appendChild(box);
-    document.body.style.overflow = "hidden";
-  }
 
   try {
     fetch(WORKER_URL, {
@@ -50,9 +60,23 @@
       keepalive: true,
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload)
-    }).then(function (r) { return r.json().catch(function () { return {}; }); })
-      .then(function (d) { if (d && d.blocked) showGate(); })
-      .catch(function () {});
-  } catch (e) {}
+    }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function (d) {
+      if (d && (d.bypass || d.blocked !== true)) {
+        if (wrap) wrap.hidden = false;
+      } else {
+        panel("larpoxbridgeGate", "Access denied",
+          "This site is not available from your current connection (VPN, proxy, Tor, or a blocked IP).", false);
+      }
+    }).catch(function () {
+      panel("larpoxbridgeVerify", "Couldn't verify access",
+        "The access check couldn't be completed. Check your connection or ad-blocker, then retry.", true);
+    });
+  } catch (e) {
+    panel("larpoxbridgeVerify", "Couldn't verify access",
+      "The access check couldn't be completed. Check your connection or ad-blocker, then retry.", true);
+  }
 })();
 </script>
