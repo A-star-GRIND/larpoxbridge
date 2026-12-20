@@ -1171,7 +1171,9 @@ function onRoom(){
   if(room){
     var key=code+":"+room.gameNo+":"+room.phase;
     if(room.phase==="resolve"&&room.host===uid()&&acted!==key){acted=key;resolve().catch(function(e){omsg(e.message);});}
-    if(room.phase==="done"&&seat()===room.winner&&acted!==key){acted=key;if(room.rated!==false)record();}
+    /* Any seated player triggers recording — the winner's tab may be closed.
+       addGameTx uses a deterministic id and no-ops if the game already exists. */
+    if(room.phase==="done"&&seat()>=0&&acted!==key){acted=key;if(room.rated!==false)record();}
   }
   if(lastSeenGameNo!==(room?room.gameNo:null)){
     lastSeenGameNo=room?room.gameNo:null;
